@@ -1,8 +1,7 @@
-/** The signed-in user, as /api/me and /api/auth/login return it. */
+/** The signed-in admin, as /api/me and /api/session return it. */
 export interface User {
   id: number;
   name: string;
-  email: string;
 }
 
 /** The answer of GET /api/me. */

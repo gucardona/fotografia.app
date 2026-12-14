@@ -6,10 +6,10 @@ import { vi } from "vitest";
 import { Ctx, type AppCtx } from "../app/context";
 import { ToastContext } from "../ui/Toast";
 
-export const ana = { id: 1, name: "Ana Souza", email: "ana@example.com" };
+export const admin = { id: 1, name: "Admin" };
 
 export function appCtx(over: Partial<AppCtx> = {}): AppCtx {
-  return { user: ana, ...over };
+  return { user: admin, ...over };
 }
 
 /** Renders inside the app context, React Query and an in-memory router; `toast` is a spy that receives every toast. */
