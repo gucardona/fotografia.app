@@ -87,9 +87,9 @@ And the repository **variable** (not a secret) `PUBLIC_URL`, `https://fotografia
 
 ## 6. Repository rules and auto-merge
 
-In the repository settings: General, Pull Requests: turn on **Allow auto-merge** and **Automatically delete head branches**, allow **merge commits** only. Then Settings, Rules, Rulesets, New ruleset, **Import a ruleset**, and pick `docs/ops/master-ruleset.json`. It requires a pull request and the seven checks (backend, lint, zizmor, vuln, web, e2e, build) on `master`, forbids deleting it and force pushes, and allows merge commits only.
+In the repository settings: General, Pull Requests: turn on **Allow auto-merge** and **Automatically delete head branches**, allow **merge commits** only. Then Settings, Rules, Rulesets, New ruleset, **Import a ruleset**, and pick `docs/ops/master-ruleset.json`. It requires a pull request and nine checks (backend, lint, zizmor, vuln, web, e2e, build and the two CodeQL `analyze` jobs, pinned to GitHub Actions) on `master`, forbids deleting it and force pushes, and allows merge commits only.
 
-A pull request that is not a draft and is green merges itself once auto-merge is enabled on it. A draft never merges: that is how to hold one back. Every merge to `master` deploys; to keep a manual approval at the deploy step, set required reviewers on the `production` environment (Settings, Environments).
+The `automerge` workflow turns on auto-merge for every pull request that is opened or marked ready for review and is not a draft (Dependabot's are left out), and GitHub merges it once the required checks pass. A draft never merges: that is how to hold one back. Every merge to `master` deploys; to keep a manual approval at the deploy step, set required reviewers on the `production` environment (Settings, Environments).
 
 ## 7. Check
 
