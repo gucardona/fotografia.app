@@ -61,7 +61,7 @@
 
 ### Task 3: Storage, library schema and bucket index
 
-**Files:** Create `internal/storage/{storage.go,s3.go}`, `internal/storage/fakes3/` (fake S3 server for tests), `internal/library/{keys.go,index.go}`, migration `0002_library.sql` (`folders`, `assets`, `purged`) with documented rollback. Test files beside each.
+**Files:** Create `internal/storage/{storage.go,s3.go}`, `internal/storage/fakes3/` (fake S3 server for tests), `internal/library/{keys.go,index.go}`, migration `0002_library.sql` (`folders`, `assets` with `hidden` and `thumb_failed`, `purged`) with documented rollback. Test files beside each.
 
 **Interfaces:**
 - Produces:
@@ -71,7 +71,7 @@
   - Config: `FOTOGRAFIA_B2_ENDPOINT`, `_B2_BUCKET`, `_B2_KEY_ID`, `_B2_APP_KEY`.
 
 - [ ] **Step 1:** `TestParseKey` table: `2026/2026-09_Serra-Catarinense/2026-09-06_Serra-do-Rio-do-Rastro/01-Originals/DSC00001.ARW` parses with `Sub` `01-Originals`; `.../2026-09-xx_Criciuma/02-Exports/a.jpg` parses with Day `xx`; `2026/2026-12_Troca-Faixa-Preta-Gabi/a.jpg` parses (event only); `_presets/look.xmp` is a preset; `random/file.jpg` returns false.
-- [ ] **Step 2:** `TestIndex` against the fake S3: 2500 keys (pagination) all land; keys that fail the pattern land in the folder "Sem pasta"; a second run with one key gone sets `deleted_at`-free `hidden` and never deletes the row; the same sha256 at a new key counts as `Moved`; a key whose ETag changed is re-read.
+- [ ] **Step 2:** `TestIndex` against the fake S3: 2500 keys (pagination) all land; keys that fail the pattern land in the folder "Sem pasta"; a second run with one key gone sets `hidden` and never deletes the row; the same sha256 at a new key counts as `Moved`; a key whose ETag changed is re-read.
 - [ ] **Step 3:** Implement `S3Store` over `aws-sdk-go-v2` with path-style off and the configured endpoint; implement `Index` (hash by streaming once, store `sha256`).
 - [ ] **Step 4:** Add the `index` subcommand of `fotografia-admin` and `POST /api/index` (admin).
 - [ ] **Step 5:** Commit and PR.
@@ -95,7 +95,7 @@
 **Files:** Create `internal/api/{folders,assets,albums}.go`, migration `0003_albums.sql`, web `src/screens/{Gallery,Albums,Viewer}`, using the house components (`Sheet`, `ListGroup`, `Segmented`, `ConfirmButton`).
 
 **Interfaces:**
-- Produces: `GET /api/folders` (tree with counts and cover), `GET /api/folders/{id}/assets?cursor=`, `GET /api/assets/{id}` (metadata: lens, ISO, shutter), `PATCH /api/assets/{id}` (`favorite`), `PATCH /api/folders/{id}` (`cover_asset_id`), `/api/albums` CRUD and `/api/albums/{id}/assets`.
+- Produces: `GET /api/folders` (tree with counts and cover), `GET /api/folders/{id}/assets?cursor=`, `GET /api/assets/{id}` (metadata: lens, ISO, shutter), `GET /api/assets/{id}/download` (admin, redirects to a presigned URL), `PATCH /api/assets/{id}` (`favorite`), `PATCH /api/folders/{id}` (`cover_asset_id`), `/api/albums` CRUD and `/api/albums/{id}/assets`.
 
 - [ ] **Step 1:** Go tests per route (shape, auth, pagination over 500 assets, cover must belong to the folder or 422 in pt-BR).
 - [ ] **Step 2:** Vitest: grid renders by folder and date, viewer shows ISO and shutter, favorite toggles. Navigation: Galeria, Álbuns, Links, Lixeira; Ajustes only through the avatar; "+" opens the upload sheet (Task 6).
