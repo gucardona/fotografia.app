@@ -1,0 +1,216 @@
+package db
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"fotografia/internal/testutil"
+)
+
+func openTemp(t *testing.T) *sql.DB {
+	t.Helper()
+	d, err := Open(filepath.Join(testutil.TempDir(t), "t.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = d.Close() })
+	return d
+}
+
+// count runs a query that returns one integer.
+func count(t *testing.T, d *sql.DB, q string) int {
+	t.Helper()
+	var n int
+	if err := d.QueryRow(q).Scan(&n); err != nil {
+		t.Fatalf("%s: %v", q, err)
+	}
+	return n
+}
+
+func mustExec(t *testing.T, d *sql.DB, q string) {
+	t.Helper()
+	if _, err := d.Exec(q); err != nil {
+		t.Fatalf("%s: %v", q, err)
+	}
+}
+
+func TestPragmasOnEveryConnection(t *testing.T) {
+	d := openTemp(t)
+	ctx := context.Background()
+	var conns []*sql.Conn
+	for i := 0; i < 3; i++ {
+		c, err := d.Conn(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		conns = append(conns, c)
+	}
+	for i, c := range conns {
+		var fk, timeout int
+		if err := c.QueryRowContext(ctx, `PRAGMA foreign_keys`).Scan(&fk); err != nil {
+			t.Fatal(err)
+		}
+		if err := c.QueryRowContext(ctx, `PRAGMA busy_timeout`).Scan(&timeout); err != nil {
+			t.Fatal(err)
+		}
+		if fk != 1 || timeout != 5000 {
+			t.Errorf("conn %d: foreign_keys=%d busy_timeout=%d", i, fk, timeout)
+		}
+		_ = c.Close()
+	}
+}
+
+func TestDeleteUserCascadesToSessions(t *testing.T) {
+	d := openTemp(t)
+	mustExec(t, d, `INSERT INTO users (id, name, email, password_hash) VALUES (1, 'A', 'a@x', 'h')`)
+	mustExec(t, d, `INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (x'01', 1, '2999-01-01T00:00:00Z')`)
+	mustExec(t, d, `DELETE FROM users WHERE id = 1`)
+	if n := count(t, d, `SELECT COUNT(*) FROM sessions`); n != 0 {
+		t.Errorf("%d sessions left after deleting the user", n)
+	}
+}
+
+func TestEmailIsUniqueIgnoringCase(t *testing.T) {
+	d := openTemp(t)
+	mustExec(t, d, `INSERT INTO users (name, email, password_hash) VALUES ('A', 'a@x', 'h')`)
+	if _, err := d.Exec(`INSERT INTO users (name, email, password_hash) VALUES ('B', 'A@X', 'h')`); err == nil {
+		t.Fatal("the same e-mail in another case should violate the unique constraint")
+	}
+}
+
+func TestOpenFailsWhenParentIsAFile(t *testing.T) {
+	file := filepath.Join(testutil.TempDir(t), "arquivo")
+	if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Open(filepath.Join(file, "sub", "g.db")); err == nil {
+		t.Fatal("should fail when the parent directory is a file")
+	}
+}
+
+func TestOpenFailsOnACorruptFile(t *testing.T) {
+	path := filepath.Join(testutil.TempDir(t), "t.db")
+	if err := os.WriteFile(path, []byte("this is not a sqlite database, it is just text garbage with more than a hundred bytes to get past the header..........."), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Open(path); err == nil {
+		t.Fatal("a corrupt file should fail on open")
+	}
+}
+
+func TestOpenCreatesTheBaseline(t *testing.T) {
+	d := openTemp(t)
+	rows, err := d.Query(`SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close() //nolint:errcheck // test cleanup
+	var tables []string
+	for rows.Next() {
+		var n string
+		if err := rows.Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		tables = append(tables, n)
+	}
+	if got := strings.Join(tables, ","); got != "sessions,users" {
+		t.Errorf("tables = %s, want sessions,users", got)
+	}
+	if v := count(t, d, `PRAGMA user_version`); v != 1 || v != latestVersion() {
+		t.Errorf("user_version = %d, want 1 (the baseline, no migrations yet)", count(t, d, `PRAGMA user_version`))
+	}
+}
+
+func TestOpenIsIdempotent(t *testing.T) {
+	path := filepath.Join(testutil.TempDir(t), "t.db")
+	d, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, d, `INSERT INTO users (id, name, email, password_hash) VALUES (1, 'A', 'a@x', 'h')`)
+	_ = d.Close()
+	d, err = Open(path)
+	if err != nil {
+		t.Fatalf("reopen: %v", err)
+	}
+	defer d.Close() //nolint:errcheck // test cleanup
+	if n := count(t, d, `SELECT COUNT(*) FROM users`); n != 1 {
+		t.Fatalf("users = %d after reopen, want 1", n)
+	}
+}
+
+func TestOpenRefusesUnknownVersions(t *testing.T) {
+	for _, v := range []int{2, 7} { // newer than this binary knows
+		path := filepath.Join(testutil.TempDir(t), "t.db")
+		raw, err := sql.Open("sqlite", path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		mustExec(t, raw, fmt.Sprintf(`PRAGMA user_version = %d`, v))
+		_ = raw.Close()
+		if _, err := Open(path); err == nil || !strings.Contains(err.Error(), fmt.Sprintf("schema version %d", v)) {
+			t.Fatalf("v%d: want a schema version error, got %v", v, err)
+		}
+	}
+}
+
+// withMigrations swaps the migration list for the test.
+func withMigrations(t *testing.T, m ...string) {
+	t.Helper()
+	old := _migrations
+	_migrations = m
+	t.Cleanup(func() { _migrations = old })
+}
+
+func TestMigrationUpgradesInPlaceAndKeepsACopy(t *testing.T) {
+	path := filepath.Join(testutil.TempDir(t), "t.db")
+	d, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, d, `INSERT INTO users (id, name, email, password_hash) VALUES (1, 'A', 'a@x', 'h')`)
+	_ = d.Close()
+
+	withMigrations(t, `ALTER TABLE users ADD COLUMN note TEXT`)
+	d, err = Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close() //nolint:errcheck // test cleanup
+	v := count(t, d, `PRAGMA user_version`)
+	n := count(t, d, `SELECT COUNT(*) FROM pragma_table_info('users') WHERE name = 'note'`)
+	if v != 2 || n != 1 {
+		t.Errorf("version %d, note column %d; want 2 and 1", v, n)
+	}
+	if _, err := os.Stat(path + ".pre-v1.bak"); err != nil {
+		t.Errorf("no pre-migration copy: %v", err)
+	}
+}
+
+func TestFailedMigrationKeepsTheVersion(t *testing.T) {
+	path := filepath.Join(testutil.TempDir(t), "t.db")
+	d, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = d.Close()
+
+	withMigrations(t, `ALTER TABLE users ADD COLUMN ok TEXT; SELECT * FROM nao_existe`)
+	if _, err := Open(path); err == nil {
+		t.Fatal("a failing migration should stop the start")
+	}
+	_migrations = nil
+	d, err = Open(path)
+	if err != nil {
+		t.Fatalf("the database should still be at version 1: %v", err)
+	}
+	defer d.Close() //nolint:errcheck // test cleanup
+	if n := count(t, d, `SELECT COUNT(*) FROM pragma_table_info('users') WHERE name = 'ok'`); n != 0 {
+		t.Error("a failed migration left a half-applied column")
+	}
+}
