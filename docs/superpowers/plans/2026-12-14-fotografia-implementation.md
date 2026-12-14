@@ -18,7 +18,7 @@
 - UI copy in pt-BR; code, comments, tests, docs, commits, PRs in English. Dates `YYYY-MM-DD`.
 - API errors: `{"error":{"code","message","fields"}}`, message in pt-BR.
 - Session cookie httpOnly, SameSite=Lax, bcrypt, rate-limited login. One admin; no sign-up, no invites.
-- Env prefix `FOTOGRAFIA_`; port 8002 on 127.0.0.1; `fotografia.<domain>` (never write the domain). System user, dirs and unit named `fotografia`.
+- Env prefix `FOTOGRAFIA_`; port 8003 on 127.0.0.1; `fotografia.<domain>` (never write the domain). System user, dirs and unit named `fotografia`.
 - `schema.sql` is frozen after the first deploy (Task 1); every later schema change is a new additive migration with a documented, tested rollback.
 - Tests come with the change: `go test -race` with real SQLite via httptest and a fake S3 server (no real bucket in CI); Vitest by role and name; Playwright on desktop and Pixel 5; dates relative to now.
 - Never put keys, tokens or the domain in the repo. B2 keys live in `/etc/fotografia/production.env` (root:root 600).

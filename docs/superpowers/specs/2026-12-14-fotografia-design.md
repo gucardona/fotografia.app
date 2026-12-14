@@ -10,7 +10,7 @@ A personal app to upload, organize and share photos kept in Gustavo's Backblaze 
 
 | Topic | Decision |
 |---|---|
-| Name, URL, port | `fotografia`, `fotografia.<domain>`, port 8002 |
+| Name, URL, port | `fotografia`, `fotografia.<domain>`, port 8003 |
 | Stack | Go + `net/http`, SQLite (`modernc.org/sqlite`), React 19 + Vite, one binary with `web/dist` embedded. Copied from gastos |
 | Files | Originals live only in B2 (private bucket, S3-compatible API). SQLite holds metadata only |
 | Upload | Browser sends straight to B2 with presigned multipart URLs. The server never carries the bytes |
