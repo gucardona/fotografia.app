@@ -4,7 +4,7 @@ Do this once, as root, on the VPS. After that, GitHub Actions handles the deploy
 
 **The deploy runs only on a push to `master`.** Branches and pull requests only run the tests and the build; they never publish.
 
-Layout: binaries in `/opt/fotografia/production/{releases,current}`, data in `/var/lib/fotografia/production`, configuration in `/etc/fotografia/production.env`. The app listens on `127.0.0.1:8002`.
+Layout: binaries in `/opt/fotografia/production/{releases,current}`, data in `/var/lib/fotografia/production`, configuration in `/etc/fotografia/production.env`. The app listens on `127.0.0.1:8003`.
 
 ## 0. Confirm the port
 
@@ -12,7 +12,7 @@ Layout: binaries in `/opt/fotografia/production/{releases,current}`, data in `/v
 ss -ltnp
 ```
 
-8002 must be free. If another service holds it, pick the next free port and change it here, in `ci.yml` (`PORT`) and in `FOTOGRAFIA_ADDR` below.
+8003 must be free. If another service holds it, pick the next free port and change it here, in `ci.yml` (`PORT`) and in `FOTOGRAFIA_ADDR` below.
 
 ## 1. Users and directories
 
@@ -31,7 +31,7 @@ install -d /etc/fotografia
 `/etc/fotografia/production.env`:
 
 ```
-FOTOGRAFIA_ADDR=127.0.0.1:8002
+FOTOGRAFIA_ADDR=127.0.0.1:8003
 FOTOGRAFIA_DB_PATH=/var/lib/fotografia/production/fotografia.db
 FOTOGRAFIA_BACKUP_DIR=/var/lib/fotografia/production/backups
 ```
@@ -67,7 +67,7 @@ Add one block; Caddy forwards `text/event-stream` without buffering, so SSE work
 
 ```
 fotografia.<domain> {
-	reverse_proxy 127.0.0.1:8002
+	reverse_proxy 127.0.0.1:8003
 }
 ```
 
@@ -91,7 +91,7 @@ After the first merge to `master`:
 
 ```bash
 systemctl status fotografia@production --no-pager
-curl -fsS http://127.0.0.1:8002/healthz; echo        # ok
+curl -fsS http://127.0.0.1:8003/healthz; echo        # ok
 curl -fsS https://fotografia.<domain>/healthz; echo   # ok
 ```
 

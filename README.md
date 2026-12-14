@@ -36,7 +36,7 @@ cd web && npm ci && npm run build && cd ..
 FOTOGRAFIA_COOKIE_SECURE=false go run ./cmd/fotografia
 ```
 
-The server listens on `:8002`. Check it with `curl localhost:8002/healthz`. For the frontend with hot reload, run `npm run dev` in `web/` too (Vite proxies `/api` to the Go server, so set `FOTOGRAFIA_DEV=true`).
+The server listens on `127.0.0.1:8003`. Check it with `curl localhost:8003/healthz`. For the frontend with hot reload, run `npm run dev` in `web/` too (Vite proxies `/api` to the Go server, so set `FOTOGRAFIA_DEV=true`).
 
 ## Tests
 

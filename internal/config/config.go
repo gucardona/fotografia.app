@@ -21,7 +21,7 @@ type Config struct {
 // Load reads the configuration from getenv (os.Getenv in production) and fails early on invalid values.
 func Load(getenv func(string) string) (Config, error) {
 	c := Config{
-		Addr:      or(getenv("FOTOGRAFIA_ADDR"), ":8002"),
+		Addr:      or(getenv("FOTOGRAFIA_ADDR"), "127.0.0.1:8003"),
 		DBPath:    or(getenv("FOTOGRAFIA_DB_PATH"), "./data/fotografia.db"),
 		BackupDir: or(getenv("FOTOGRAFIA_BACKUP_DIR"), "./data/backups"),
 	}

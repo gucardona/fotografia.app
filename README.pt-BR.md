@@ -36,7 +36,7 @@ cd web && npm ci && npm run build && cd ..
 FOTOGRAFIA_COOKIE_SECURE=false go run ./cmd/fotografia
 ```
 
-O servidor escuta em `:8002`. Confira com `curl localhost:8002/healthz`. Para o front com recarga automática, rode também `npm run dev` em `web/` (o Vite encaminha `/api` ao servidor Go; use `FOTOGRAFIA_DEV=true`).
+O servidor escuta em `127.0.0.1:8003`. Confira com `curl localhost:8003/healthz`. Para o front com recarga automática, rode também `npm run dev` em `web/` (o Vite encaminha `/api` ao servidor Go; use `FOTOGRAFIA_DEV=true`).
 
 ## Testes
 

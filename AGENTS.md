@@ -21,6 +21,6 @@ npm run build && npm run e2e
 rm -f tsconfig.tsbuildinfo   # do not commit it
 ```
 
-Run one app locally with `FOTOGRAFIA_COOKIE_SECURE=false go run ./cmd/fotografia` (port 8002). Names: binary and Go module `fotografia`, env prefix `FOTOGRAFIA_`, unit `fotografia@.service`, user and directories `fotografia`. Never write the apps' domain in the repo; write `<domain>`.
+Run one app locally with `FOTOGRAFIA_COOKIE_SECURE=false go run ./cmd/fotografia` (port 8003). Names: binary and Go module `fotografia`, env prefix `FOTOGRAFIA_`, unit `fotografia@.service`, user and directories `fotografia`. Never write the apps' domain in the repo; write `<domain>`.
 
 The spec is `docs/superpowers/specs/2026-12-14-fotografia-design.md`; each lasting decision gets a line in `docs/decisions.md`. `schema.sql` is frozen after the first deploy: every later schema change is an additive migration with a tested rollback.

@@ -169,7 +169,7 @@ jobs:
       cancel-in-progress: false
     env:
       TARGET: production
-      PORT: "8002"
+      PORT: "8003"
       DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
       PUBLIC_URL: ${{ vars.PUBLIC_URL }}
     environment: production

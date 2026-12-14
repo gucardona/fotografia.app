@@ -12,7 +12,7 @@ func TestLoadDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Addr != ":8002" || c.DBPath != "./data/fotografia.db" || c.BackupKeep != 14 {
+	if c.Addr != "127.0.0.1:8003" || c.DBPath != "./data/fotografia.db" || c.BackupKeep != 14 {
 		t.Fatalf("unexpected defaults: %+v", c)
 	}
 	if c.Location.String() != "America/Sao_Paulo" || !c.CookieSecure || c.Dev {
@@ -36,12 +36,12 @@ func TestLoadInvalid(t *testing.T) {
 
 func TestLoadOverrides(t *testing.T) {
 	c, err := Load(env(map[string]string{
-		"FOTOGRAFIA_ADDR": "127.0.0.1:8002", "FOTOGRAFIA_COOKIE_SECURE": "false", "FOTOGRAFIA_DEV": "true", "FOTOGRAFIA_BACKUP_KEEP": "3",
+		"FOTOGRAFIA_ADDR": "127.0.0.1:8003", "FOTOGRAFIA_COOKIE_SECURE": "false", "FOTOGRAFIA_DEV": "true", "FOTOGRAFIA_BACKUP_KEEP": "3",
 	}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Addr != "127.0.0.1:8002" || c.CookieSecure || !c.Dev || c.BackupKeep != 3 {
+	if c.Addr != "127.0.0.1:8003" || c.CookieSecure || !c.Dev || c.BackupKeep != 3 {
 		t.Fatalf("overrides ignored: %+v", c)
 	}
 }
