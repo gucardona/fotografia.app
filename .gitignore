@@ -1,0 +1,20 @@
+fotografia.db
+fotografia.db.bak
+
+.claude/*
+!.claude/settings.json
+.agents/
+
+/data/
+/fotografia
+/fotografia.exe
+web/node_modules/
+
+# build do frontend: o CI gera; .gitkeep mantém a pasta para o go:embed compilar
+web/dist/*
+!web/dist/.gitkeep
+
+web/e2e-data/
+web/test-results/
+web/playwright-report/
+.superpowers/
