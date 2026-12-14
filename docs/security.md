@@ -22,13 +22,13 @@ To report a vulnerability, use GitHub's private reporting (Security > Report a v
 
 - Security headers on every response: CSP, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`, and HSTS when cookies are secure.
 - CSRF: the session cookie is `SameSite=Lax` and `HttpOnly`, writes accept only JSON, and unsafe requests from another site are rejected by `Sec-Fetch-Site`.
-- Login is rate-limited by IP and by e-mail (10 per 15 minutes). An unknown e-mail takes as long as a wrong password.
+- Login takes only a password and is rate-limited per IP (10 attempts per 15 minutes), so someone elsewhere cannot lock the admin out. With no admin yet, a wrong password takes as long and gets the same answer.
 - JSON bodies are capped at 1 MB and reject unknown fields.
 - `ReadHeaderTimeout` against slow clients.
 
 **Authorization**
 
-- There is one admin and no sign-up and no invite flow: the account is created on the server, outside the app. Every route except `/healthz` and the login needs the session.
+- There is one admin and no sign-up and no invite flow: the account is created on the server with `fotografia admin set-password` (the password comes from stdin, at least 12 characters; running it again replaces the password and ends every session). Every route except `/healthz` and the login needs the session.
 
 **Data**
 
@@ -49,7 +49,6 @@ To report a vulnerability, use GitHub's private reporting (Security > Report a v
 
 ## Known gaps
 
-- No admin command exists yet, so there is no way to create the account until the next task adds it.
 - Nothing here covers shares, presigned URLs or thumbnails. Each of those tasks adds its threats (leaked link, guessed token, hotlinked thumbnail, GPS leak) before it ships.
 
 ## When to update this file
