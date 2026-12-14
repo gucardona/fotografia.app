@@ -50,13 +50,13 @@ gustavo-fotos/
 
 ## Sync with the local folder
 
-Gustavo's PC has `Fotos/` and the bucket probably mirrors it. They already differ (the bucket has `2026-09-xx_Criciuma`, the PC has `2026-09-06_Criciuma`), so the app treats the bucket as written by others too:
+Gustavo's PC has `Fotos/` (`D:\Fotos`). No automatic sync is known: the bucket was probably filled by hand in the B2 web UI. They already differ (the bucket has `2026-09-xx_Criciuma`, the PC has `2026-09-06_Criciuma`), so the app treats the bucket as written by others too:
 
 - Indexing is not one-off. A button in Ajustes and a daily job list the bucket and reconcile it: new keys appear, changed ones (size or ETag) are re-read, keys that vanished are hidden, not deleted from the database.
 - Same sha256 at a new key is a move, not a duplicate, so a folder renamed on the PC does not double the gallery.
 - A rename, move or delete made in the app does not reach the PC. He renames there too, or the next sync recreates the old key and the app shows it as a copy.
-- The app does not depend on which tool syncs or how it is set. It defends itself:
-  1. **Two B2 application keys.** The app's key has read, write, list and delete on the bucket. The sync tool gets its own key with list, read and write but no `deleteFiles`, so a mirror misconfigured to delete fails instead of deleting.
+- The app does not depend on a sync tool, and Gustavo may add one later (for example `rclone copy`, one way, no delete). It defends itself either way:
+  1. **Two B2 application keys, once a sync tool exists.** The app's key has read, write, list and delete on the bucket. A sync tool gets its own key with list, read and write but no `deleteFiles`, so a mirror misconfigured to delete fails instead of deleting. Until then only the app's key exists, besides the web UI.
   2. **Bucket lifecycle stays "keep all versions".** An overwrite or a delete by any tool leaves the older version recoverable in the B2 console.
   3. **The index never deletes.** It only hides what vanished; the trash job is the only thing that removes objects.
 
@@ -112,6 +112,6 @@ Go: `go test -race` with real SQLite via httptest and a fake S3 server for B2 (n
 
 ## Open items
 
-1. Gustavo creates the second key without `deleteFiles` for whatever tool syncs `Fotos/` today. Which tool it is does not block the design. (Lifecycle "keep all versions" is confirmed.)
+1. Is there any automatic sync from `D:\Fotos` to B2? Probably not. If Gustavo adds one, it gets the key without `deleteFiles`. (Lifecycle "keep all versions" is confirmed.)
 2. Is `fotografia.<domain>` public, or should the visitor routes use a shorter host?
 3. Is 30 days the right time in the trash?
