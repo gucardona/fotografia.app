@@ -1,0 +1,100 @@
+# One-time VPS setup
+
+Do this once, as root, on the VPS. After that, GitHub Actions handles the deploys (`.github/workflows/ci.yml`). Never write the apps' domain in the repository: this page says `<domain>`.
+
+**The deploy runs only on a push to `master`.** Branches and pull requests only run the tests and the build; they never publish.
+
+Layout: binaries in `/opt/fotografia/production/{releases,current}`, data in `/var/lib/fotografia/production`, configuration in `/etc/fotografia/production.env`. The app listens on `127.0.0.1:8002`.
+
+## 0. Confirm the port
+
+```bash
+ss -ltnp
+```
+
+8002 must be free. If another service holds it, pick the next free port and change it here, in `ci.yml` (`PORT`) and in `FOTOGRAFIA_ADDR` below.
+
+## 1. Users and directories
+
+The `deploy` user and its SSH key already exist (they are shared by the apps); the app gets its own system user.
+
+```bash
+useradd --system --home /var/lib/fotografia --shell /usr/sbin/nologin fotografia
+
+install -d -o deploy -g deploy /opt/fotografia/production /opt/fotografia/production/releases # the deploy creates the current link inside production
+install -d -o fotografia -g fotografia -m 750 /var/lib/fotografia/production
+install -d /etc/fotografia
+```
+
+## 2. Configuration
+
+`/etc/fotografia/production.env`:
+
+```
+FOTOGRAFIA_ADDR=127.0.0.1:8002
+FOTOGRAFIA_DB_PATH=/var/lib/fotografia/production/fotografia.db
+FOTOGRAFIA_BACKUP_DIR=/var/lib/fotografia/production/backups
+```
+
+`FOTOGRAFIA_COOKIE_SECURE` stays at the default (`true`), so access must be over HTTPS (step 4). Later tasks add the B2 key and bucket here; the file holds secrets, so make it readable by root only (systemd reads it as root before starting the app as the `fotografia` user):
+
+```bash
+chown root:root /etc/fotografia/production.env
+chmod 600 /etc/fotografia/production.env
+```
+
+## 3. systemd
+
+From a clone of the repository:
+
+```bash
+install -m 644 deploy/fotografia@.service /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable fotografia@production   # only starts after the first deploy
+```
+
+Minimum permission for the deploy user to restart only this service, in `/etc/sudoers.d/fotografia-deploy` (validate with `visudo -c`):
+
+```
+deploy ALL=(root) NOPASSWD: /usr/bin/systemctl restart fotografia@production
+```
+
+The unit is hardened: the app only writes to `/var/lib/fotografia/production`, has no root capabilities, only opens IPv4/IPv6 and local network sockets, and can only make the common system calls of services. If a later task needs `exiftool` or `ffmpeg` it says what to relax.
+
+## 4. HTTPS (Caddy)
+
+Add one block; Caddy forwards `text/event-stream` without buffering, so SSE works.
+
+```
+fotografia.<domain> {
+	reverse_proxy 127.0.0.1:8002
+}
+```
+
+Reload Caddy and point the DNS record of `fotografia.<domain>` at the VPS.
+
+## 5. GitHub secrets and variable
+
+The CI key of the `deploy` user is shared with the other apps. On this repository, under Settings → Secrets and variables → Actions, create:
+
+| Secret | Value |
+|---|---|
+| `DEPLOY_HOST` | IP or name of the VPS |
+| `DEPLOY_SSH_KEY` | contents of the shared CI private key |
+| `DEPLOY_KNOWN_HOSTS` | output of `ssh-keyscan -t ed25519 <vps-ip>` |
+
+And the repository **variable** (not a secret) `PUBLIC_URL`, `https://fotografia.<domain>`. After each deploy, CI calls `$PUBLIC_URL/healthz` through the same path as users (DNS, TLS and Caddy), and the job fails if it does not respond. Without `DEPLOY_HOST` the deploy job does nothing. To require manual approval before each deploy, configure required reviewers on the `production` environment (Settings → Environments).
+
+## 6. Check
+
+After the first merge to `master`:
+
+```bash
+systemctl status fotografia@production --no-pager
+curl -fsS http://127.0.0.1:8002/healthz; echo        # ok
+curl -fsS https://fotografia.<domain>/healthz; echo   # ok
+```
+
+`scripts/remote-deploy.sh` activates each new release and rolls back on its own to the previous one if `/healthz` does not respond within 10 seconds. If the service does not start, `journalctl -u fotografia@production -n 50 --no-pager` shows the reason.
+
+The app has no admin account yet: the command that creates it comes in the next task.
