@@ -20,7 +20,7 @@ Closes #
 ## Risk
 
 - [ ] Changes the database schema (a new migration in `internal/db/migrations/`, never an edit to an old one)
-- [ ] Touches auth, sessions, secrets or money math
+- [ ] Touches auth, sessions, secrets or file access
 - [ ] Changes what users see (screenshots below)
 
 <!-- Anything a reviewer should look at closely, and how to roll back if needed. -->

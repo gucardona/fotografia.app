@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Do not paste personal financial data, passwords or API keys. This repository is public.
+        Do not paste personal data, photos of other people, passwords or API keys. This repository is public.
   - type: textarea
     id: what
     attributes:
@@ -50,4 +50,4 @@ body:
     id: extra
     attributes:
       label: Screenshots or logs
-      description: Blur amounts and names before attaching.
+      description: Blur faces, names and locations before attaching.
