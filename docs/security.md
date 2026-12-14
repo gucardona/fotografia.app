@@ -22,7 +22,7 @@ To report a vulnerability, use GitHub's private reporting (Security > Report a v
 
 - Security headers on every response: CSP, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`, and HSTS when cookies are secure.
 - CSRF: the session cookie is `SameSite=Lax` and `HttpOnly`, writes accept only JSON, and unsafe requests from another site are rejected by `Sec-Fetch-Site`.
-- Login takes only a password and is rate-limited per IP (10 attempts per 15 minutes), so someone elsewhere cannot lock the admin out. With no admin yet, a wrong password takes as long and gets the same answer.
+- Login takes only a password. Every attempt from an address, successful ones included, uses one of its 10 slots per 15 minutes. Failed attempts also count against one account-wide limit of 10 per 15 minutes, which answers 429 only to a failed attempt, so it never refuses the right password and nobody can lock the admin out for good. With no admin yet, a wrong password takes as long and gets the same answer.
 - JSON bodies are capped at 1 MB and reject unknown fields.
 - `ReadHeaderTimeout` against slow clients.
 

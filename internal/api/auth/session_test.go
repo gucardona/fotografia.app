@@ -84,6 +84,7 @@ func TestWrongPasswordDoesNotRevealWhetherAnAdminExists(t *testing.T) {
 	}
 }
 
+// The rule: every attempt from an address, successful ones included, uses one of its 10 slots per 15 minutes.
 func TestLoginRateLimit(t *testing.T) {
 	app := apitest.New(t)
 	app.AddAdmin()
@@ -123,6 +124,23 @@ func TestFailedLoginsCannotLockOutTheRightPassword(t *testing.T) {
 	}
 	if got := loginFrom(t, app, "192.0.2.1", "outra-errada"); got != 429 {
 		t.Fatalf("11th failure from one address: status %d, want 429", got)
+	}
+}
+
+// Failures from many addresses share one account-wide limit that answers 429 on a failed attempt only.
+func TestAccountWideFailureLimitNeverRefusesTheRightPassword(t *testing.T) {
+	app := apitest.New(t)
+	app.AddAdmin() // its login used one slot of 127.0.0.1 and no failure slot
+	for i := range 10 {
+		if got := loginFrom(t, app, "203.0.113."+strconv.Itoa(i), "errada-errada"); got != 401 {
+			t.Fatalf("failure %d: status %d, want 401", i+1, got)
+		}
+	}
+	if got := loginFrom(t, app, "203.0.113.100", "errada-errada"); got != 429 {
+		t.Fatalf("11th failure from a new address: status %d, want 429", got)
+	}
+	if got := loginFrom(t, app, "203.0.113.101", apitest.Password); got != 200 {
+		t.Fatalf("right password while failures are limited: status %d, want 200", got)
 	}
 }
 

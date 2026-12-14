@@ -33,8 +33,9 @@ type userDTO struct {
 	Name string `json:"name"`
 }
 
-// login checks the password against the admin's and starts a session. It is rate-limited by IP only: a
-// stranger's failures never block the admin's own address, so nobody can lock the admin out from elsewhere.
+// login checks the password against the admin's and starts a session. Every attempt counts against its IP's
+// limit; failures also count against one account-wide key, which answers 429 only on a failed attempt, so it
+// can slow guessing but never refuses the right password.
 func (s *Handler) login(w http.ResponseWriter, r *http.Request) error {
 	var in struct {
 		Password string `json:"password"`
@@ -45,6 +46,12 @@ func (s *Handler) login(w http.ResponseWriter, r *http.Request) error {
 	if !s.limiter.Allow("ip:" + clientIP(r)) {
 		return httpx.ErrRateLimited
 	}
+	failed := func() error {
+		if !s.limiter.Allow("account:" + adminKey) {
+			return httpx.ErrRateLimited
+		}
+		return errBadLogin
+	}
 	var u userDTO
 	hash := _dummyHash // with no admin yet, spend the same time so the response does not reveal it
 	err := s.DB.QueryRowContext(r.Context(), `SELECT id, name, password_hash FROM users WHERE email = ?`, adminKey).
@@ -53,7 +60,7 @@ func (s *Handler) login(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	if bcrypt.CompareHashAndPassword([]byte(hash), []byte(in.Password)) != nil || errors.Is(err, sql.ErrNoRows) {
-		return errBadLogin
+		return failed()
 	}
 	if err := s.startSession(r.Context(), w, u.ID); err != nil {
 		return err

@@ -33,6 +33,8 @@ func (s *Server) Routes(spa fs.FS) http.Handler {
 	public := s.Handle
 	admin := func(h httpx.HandlerFunc) http.Handler { return s.requireAdmin(s.Handle(h)) }
 
+	// Every new /api route goes through admin, and must be added to the no-session list in
+	// auth.TestRoutesNeedTheSessionExceptLogin.
 	s.auth.Routes(mux, public, admin)
 	mux.Handle("GET /api/events", admin(s.events))
 
