@@ -61,7 +61,7 @@ func wrongLogin(app *apitest.App) (int, struct {
 	var out struct {
 		Error struct{ Code, Message string }
 	}
-	status := app.Anon().DoRaw("POST", "/api/session", map[string]string{"password": "errada-errada"}, &out)
+	status := app.Anon().DoRaw("POST", "/api/session", map[string]string{"password": "errada-errada"}, &out) //nolint:gosec // a deliberately wrong test password
 	return status, out
 }
 
@@ -90,7 +90,7 @@ func TestLoginRateLimit(t *testing.T) {
 	app.AddAdmin()
 	c := app.Anon()
 	for i := 0; i < 9; i++ { // AddAdmin's own login was the first of the 10 this address may try
-		c.Do("POST", "/api/session", map[string]string{"password": "errada-errada"}, 401, nil)
+		c.Do("POST", "/api/session", map[string]string{"password": "errada-errada"}, 401, nil) //nolint:gosec // a deliberately wrong test password
 	}
 	c.Do("POST", "/api/session", map[string]string{"password": apitest.Password}, 429, nil)
 }
@@ -153,7 +153,7 @@ func TestRoutesNeedTheSessionExceptLogin(t *testing.T) {
 			t.Errorf("%s %s without a session: status %d, want 401", r[0], r[1], got)
 		}
 	}
-	if got := anon.Status("POST", "/api/session", map[string]string{"password": "errada-errada"}); got != 401 {
+	if got := anon.Status("POST", "/api/session", map[string]string{"password": "errada-errada"}); got != 401 { //nolint:gosec // a deliberately wrong test password
 		t.Errorf("login with a wrong password: status %d, want 401 (reachable without a session)", got)
 	}
 }
@@ -180,7 +180,7 @@ func TestOnlyTheAdminRowPassesRequireAdmin(t *testing.T) {
 		t.Fatal(err)
 	}
 	req, _ := http.NewRequest("GET", app.URL()+"/api/me", nil)
-	req.AddCookie(&http.Cookie{Name: "fotografia_session", Value: "token-of-another-row"})
+	req.AddCookie(&http.Cookie{Name: "fotografia_session", Value: "token-of-another-row"}) //nolint:gosec // test request, flags do not matter
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)
