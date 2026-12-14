@@ -29,9 +29,9 @@ func fetchSite(c *apitest.Client, method, path, site string) *http.Response {
 
 func TestCrossSiteWritesAreRefused(t *testing.T) {
 	app := apitest.New(t)
-	ana := app.AddUser("Ana", "ana@example.com")
+	ana := app.AddAdmin()
 	for _, site := range []string{"cross-site", "same-site", "none"} {
-		res := fetchSite(ana, "POST", "/api/auth/logout", site)
+		res := fetchSite(ana, "DELETE", "/api/session", site)
 		if res.StatusCode != 403 || !strings.HasPrefix(res.Header.Get("Content-Type"), "application/json") {
 			t.Errorf("%s: status %d, content-type %q", site, res.StatusCode, res.Header.Get("Content-Type"))
 		}
@@ -41,8 +41,8 @@ func TestCrossSiteWritesAreRefused(t *testing.T) {
 	}
 	ana.Do("GET", "/api/me", nil, 200, nil)            // still signed in: the refused logouts did nothing
 	for _, site := range []string{"same-origin", ""} { // absent: old browsers, curl, tests
-		ana.Do("POST", "/api/auth/login", map[string]string{"email": "ana@example.com", "password": apitest.Password}, 200, nil)
-		if res := fetchSite(ana, "POST", "/api/auth/logout", site); res.StatusCode != 204 {
+		ana.Do("POST", "/api/session", map[string]string{"password": apitest.Password}, 200, nil)
+		if res := fetchSite(ana, "DELETE", "/api/session", site); res.StatusCode != 204 {
 			t.Errorf("%q: status %d, want 204", site, res.StatusCode)
 		}
 	}
@@ -50,11 +50,11 @@ func TestCrossSiteWritesAreRefused(t *testing.T) {
 
 func TestDevModeAllowsSameSiteWrites(t *testing.T) {
 	app := apitest.NewWith(t, func(c *config.Config) { c.Dev = true })
-	ana := app.AddUser("Ana", "ana@example.com")
-	if res := fetchSite(ana, "POST", "/api/auth/logout", "cross-site"); res.StatusCode != 403 {
+	ana := app.AddAdmin()
+	if res := fetchSite(ana, "DELETE", "/api/session", "cross-site"); res.StatusCode != 403 {
 		t.Errorf("cross-site in dev: status %d, want 403", res.StatusCode)
 	}
-	if res := fetchSite(ana, "POST", "/api/auth/logout", "same-site"); res.StatusCode != 204 {
+	if res := fetchSite(ana, "DELETE", "/api/session", "same-site"); res.StatusCode != 204 {
 		t.Errorf("same-site in dev: status %d, want 204", res.StatusCode)
 	}
 }
@@ -80,7 +80,7 @@ func checkCommonHeaders(t *testing.T, where string, h http.Header) {
 
 func TestSecurityHeaders(t *testing.T) {
 	app := apitest.New(t)
-	ana := app.AddUser("Ana", "ana@example.com")
+	ana := app.AddAdmin()
 
 	res := fetchSite(ana, "GET", "/api/me", "")
 	checkCommonHeaders(t, "api", res.Header)

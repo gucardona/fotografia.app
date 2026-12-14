@@ -31,10 +31,10 @@ func New(db *sql.DB, cfg config.Config, bus *events.Bus, log *slog.Logger) *Serv
 func (s *Server) Routes(spa fs.FS) http.Handler {
 	mux := http.NewServeMux()
 	public := s.Handle
-	user := func(h httpx.HandlerFunc) http.Handler { return s.auth.RequireUser(s.Handle(h)) }
+	admin := func(h httpx.HandlerFunc) http.Handler { return s.requireAdmin(s.Handle(h)) }
 
-	s.auth.Routes(mux, public, user)
-	mux.Handle("GET /api/events", user(s.events))
+	s.auth.Routes(mux, public, admin)
+	mux.Handle("GET /api/events", admin(s.events))
 
 	mux.HandleFunc("GET /healthz", s.healthz)
 	mux.Handle("/api/", public(func(http.ResponseWriter, *http.Request) error { return httpx.ErrNotFound }))
@@ -42,6 +42,9 @@ func (s *Server) Routes(spa fs.FS) http.Handler {
 
 	return s.logRequests(s.recoverPanic(s.securityHeaders(s.devCORS(s.sameOriginWrites(mux)))))
 }
+
+// requireAdmin lets a request through only with the admin's session. Wrap every /api route with it, except the login.
+func (s *Server) requireAdmin(next http.Handler) http.Handler { return s.auth.RequireAdmin(next) }
 
 // healthz answers "ok" while the database responds, and 503 otherwise.
 func (s *Server) healthz(w http.ResponseWriter, r *http.Request) {
