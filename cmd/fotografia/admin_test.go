@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -64,6 +65,25 @@ func TestAdminRefusesUnknownSubcommandsAndExtraArguments(t *testing.T) {
 		if err := runCmd(t, path, "uma-senha-longa\n", args...); err == nil {
 			t.Errorf("args %v accepted", args)
 		}
+	}
+	if n := userCount(t, path); n != 0 {
+		t.Fatalf("%d users, want 0", n)
+	}
+}
+
+func TestSetPasswordRefusesATerminalAndTooLongInput(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "f.db")
+	env := func(k string) string { return map[string]string{"FOTOGRAFIA_DB_PATH": path}[k] }
+	tty, err := os.Open(os.DevNull) // a character device, like a terminal
+	if err != nil {
+		t.Skip("no character device to stand in for a terminal")
+	}
+	defer tty.Close() //nolint:errcheck // test cleanup
+	if err := runAdmin(context.Background(), []string{"set-password"}, tty, env); err == nil || !strings.Contains(err.Error(), "pipe") {
+		t.Errorf("terminal: err = %v, want a message telling to pipe the password", err)
+	}
+	if err := runCmd(t, path, strings.Repeat("a", maxPasswordInput+1), "set-password"); err == nil || !strings.Contains(err.Error(), "too long") {
+		t.Errorf("too long: err = %v, want a too long message", err)
 	}
 	if n := userCount(t, path); n != 0 {
 		t.Fatalf("%d users, want 0", n)

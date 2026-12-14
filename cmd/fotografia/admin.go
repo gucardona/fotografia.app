@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"strings"
 
 	"fotografia/internal/api/auth"
@@ -21,9 +22,18 @@ func runAdmin(ctx context.Context, args []string, stdin io.Reader, getenv func(s
 	if len(args) != 1 || args[0] != "set-password" {
 		return errors.New("usage: fotografia admin set-password   (the password is read from stdin)")
 	}
-	raw, err := io.ReadAll(io.LimitReader(stdin, maxPasswordInput))
+	if f, ok := stdin.(*os.File); ok {
+		if st, err := f.Stat(); err == nil && st.Mode()&os.ModeCharDevice != 0 {
+			return errors.New("stdin is a terminal, which would echo the password; pipe it instead, e.g.\n" +
+				"  read -rs P && printf '%s' \"$P\" | fotografia admin set-password")
+		}
+	}
+	raw, err := io.ReadAll(io.LimitReader(stdin, maxPasswordInput+1))
 	if err != nil {
 		return err
+	}
+	if len(raw) > maxPasswordInput {
+		return fmt.Errorf("the password is too long (more than %d bytes)", maxPasswordInput)
 	}
 	password := strings.TrimSuffix(strings.TrimSuffix(string(raw), "\n"), "\r")
 
