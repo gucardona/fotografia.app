@@ -48,17 +48,18 @@ gustavo-fotos/
 - Inside a day folder: `01-Originals` and `02-Exports`, as in Gustavo's local `Fotos` folder. Upload suggests `01-Originals` for ARW and video, `02-Exports` for JPEG, and he can change it. Indexing accepts both shapes (day folders or event only).
 - Presets (`.xmp`) and other files go under a `_presets/` prefix at the root, until Gustavo says otherwise.
 
-## Sync with the local folder
+## Sync: PC, B2 and the app
 
-Gustavo's PC has `Fotos/` (`D:\Fotos`). No automatic sync is known: the bucket was probably filled by hand in the B2 web UI. They already differ (the bucket has `2026-09-xx_Criciuma`, the PC has `2026-09-06_Criciuma`), so the app treats the bucket as written by others too:
+Gustavo wants the SSD (`D:\Fotos`), the bucket and the app to hold the same files. The bucket is the hub: the app reads and writes it directly, and a scheduled task on the PC keeps `D:\Fotos` equal to it. The VPS cannot see the SSD, so the PC does the sync, and only while it is on.
 
-- Indexing is not one-off. A button in Ajustes and a daily job list the bucket and reconcile it: new keys appear, changed ones (size or ETag) are re-read, keys that vanished are hidden, not deleted from the database.
-- Same sha256 at a new key is a move, not a duplicate, so a folder renamed on the PC does not double the gallery.
-- A rename, move or delete made in the app does not reach the PC. He renames there too, or the next sync recreates the old key and the app shows it as a copy.
-- The app does not depend on a sync tool, and Gustavo may add one later (for example `rclone copy`, one way, no delete). It defends itself either way:
-  1. **Two B2 application keys, once a sync tool exists.** The app's key has read, write, list and delete on the bucket. A sync tool gets its own key with list, read and write but no `deleteFiles`, so a mirror misconfigured to delete fails instead of deleting. Until then only the app's key exists, besides the web UI.
-  2. **Bucket lifecycle stays "keep all versions".** An overwrite or a delete by any tool leaves the older version recoverable in the B2 console.
-  3. **The index never deletes.** It only hides what vanished; the trash job is the only thing that removes objects.
+- **PC task** (Windows Task Scheduler, at logon and hourly; tool proposed: rclone, to be confirmed in the plan): two additive copies, `D:\Fotos` to the bucket, then the bucket to `D:\Fotos`, both skipping files that are newer at the destination. A photo sent from the phone through the app reaches `01-Originals` on the SSD at the next run.
+- **Additive only.** Nothing is deleted and no rename is carried across by the sync. A rename on the PC creates the new key in B2 (the index sees the same sha256 at a new key and calls it a move); the old key stays until Gustavo deletes it in the app.
+- **Deleting takes two steps, by design:** in the app (trash, then purge after 30 days) and in Lightroom. If the file is still on the PC after a purge, the sync brings it back; the index finds the purged sha256 (`purged(sha256, purged_at)`) and puts it straight into the trash instead of the gallery.
+- **Same key edited on both sides** (a re-exported JPEG): the newer wins and the older stays as a version in B2.
+- **Lightroom** does not see files pulled into `D:\Fotos` until the folder is synchronized (Biblioteca, right click on the folder, "Sincronizar pasta").
+- **Key for the PC task:** list, read and write on the bucket, no `deleteFiles`, so a wrong setting fails instead of deleting. The app has its own key with delete.
+- **Bucket lifecycle stays "keep all versions"**, so an overwrite or a delete by any tool is recoverable in the B2 console.
+- **Indexing is not one-off.** A button in Ajustes and a daily job list the bucket and reconcile it: new keys appear, changed ones (size or ETag) are re-read, keys that vanished are hidden, not deleted from the database. Only the trash job removes objects.
 
 ## Data model (additive migrations, `schema.sql` frozen)
 
@@ -68,6 +69,7 @@ Gustavo's PC has `Fotos/` (`D:\Fotos`). No automatic sync is known: the bucket w
 - `albums(id, name, cover_asset_id)`, `album_assets(album_id, asset_id, position)`: free collections across folders. Folders are where files live; albums are only groupings.
 - `shares(id, token, target_type folder|asset|album, target_id, password_hash, can_download none|jpeg|original, strip_gps, expires_at, revoked_at, failed_attempts)`.
 - `uploads(id, key, upload_id, sha256, state)`: multipart sessions, for resuming.
+- `purged(sha256, purged_at)`: hashes removed from the trash, so a file that returns from the PC goes back to the trash.
 
 ## Flows
 
@@ -112,6 +114,6 @@ Go: `go test -race` with real SQLite via httptest and a fake S3 server for B2 (n
 
 ## Open items
 
-1. Is there any automatic sync from `D:\Fotos` to B2? Probably not. If Gustavo adds one, it gets the key without `deleteFiles`. (Lifecycle "keep all versions" is confirmed.)
+1. The sync is additive: deletes and renames are not carried across (see "Sync"). Is that acceptable? (Lifecycle "keep all versions" is confirmed.)
 2. Is `fotografia.<domain>` public, or should the visitor routes use a shorter host?
 3. Is 30 days the right time in the trash?
