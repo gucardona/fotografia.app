@@ -114,6 +114,5 @@ Go: `go test -race` with real SQLite via httptest and a fake S3 server for B2 (n
 
 ## Open items
 
-1. The sync is additive: deletes and renames are not carried across (see "Sync"). Is that acceptable? (Lifecycle "keep all versions" is confirmed.)
-2. Is `fotografia.<domain>` public, or should the visitor routes use a shorter host?
-3. Is 30 days the right time in the trash?
+1. Is `fotografia.<domain>` public, or should the visitor routes use a shorter host?
+2. Is 30 days the right time in the trash?
