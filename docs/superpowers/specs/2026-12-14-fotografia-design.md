@@ -17,7 +17,7 @@ A personal app to upload, organize and share photos kept in Gustavo's Backblaze 
 | Download of originals | Server checks permission, then redirects (302) to a short-lived presigned GET |
 | Thumbnails | Generated on the VPS, stored on its disk (`/var/lib/fotografia/production/thumbs`), regenerable, served by Go after the permission check |
 | Tools on the VPS | `exiftool` (embedded JPEG of ARW, EXIF) and `ffmpeg` (HEIC, MP4 frames). Allowed by Gustavo |
-| Accounts | One admin. No sign-up, no invite flow. Created with `sudo fotografia-admin` (sets the password). Same session cookie, bcrypt and rate-limited login as gastos |
+| Accounts | One admin. No sign-up, no invite flow. Created with `fotografia admin set-password` (password from stdin, run as the service user). Same session cookie, bcrypt and rate-limited login as gastos |
 | Shared container | None (personal app): no wallets, no members |
 | Main action | The round "+" (and `N` on desktop) is "Enviar fotos" |
 | Destinations | Galeria, Álbuns, Links, Lixeira. "Ajustes" only through the avatar |

@@ -54,7 +54,7 @@
 **Interfaces:**
 - Produces: `POST /api/session` (login), `DELETE /api/session`, `GET /api/me`; middleware `requireAdmin(next http.Handler) http.Handler`; `admin set-password` reads the password from stdin, creates or updates the single `users` row.
 
-- [ ] **Step 1:** Tests: wrong password returns 401 with the pt-BR error shape; six failures from one IP in a minute returns 429; correct login sets the cookie (httpOnly, SameSite=Lax) and `/api/me` returns 200; every `/api/*` route except login and `/healthz` returns 401 without it; no sign-up route exists (404).
+- [ ] **Step 1:** Tests: wrong password returns 401 with the pt-BR error shape; ten failures from one IP in 15 minutes returns 429, and ten failures from any IPs make the next failed attempt 429 while the right password still works; correct login sets the cookie (httpOnly, SameSite=Lax) and `/api/me` returns 200; every `/api/*` route except login and `/healthz` returns 401 without it; no sign-up route exists (404).
 - [ ] **Step 2:** Implement by trimming gastos auth: delete sign-up and invites, keep bcrypt, cookie and rate limit.
 - [ ] **Step 3:** Playwright: login, wrong password message ("Senha incorreta"), logout, on desktop and Pixel 5.
 - [ ] **Step 4:** Commit and PR.
@@ -136,7 +136,7 @@
 - Produces: `share.NewToken() string` (32 random bytes, base64url); `POST /api/shares`, `GET /api/shares`, `DELETE /api/shares/{id}` (revoke); public `GET /api/s/{token}`, `POST /api/s/{token}/unlock` (password), `GET /api/s/{token}/assets/{id}/thumb/{size}`, `GET /api/s/{token}/assets/{id}/download`, `GET /api/s/{token}/zip`.
 
 - [ ] **Step 1:** Security tests (the spec's list): unknown, revoked and expired tokens return the same 404 body; a folder share asked for an asset outside the folder returns 404, also for thumbs; the wrong password returns the same generic error, and 5 wrong attempts per link or per IP locks for 15 minutes; a view-only share has no download route (403); token and password never appear in logs.
-- [ ] **Step 2:** Download tests: `jpeg` mode serves the JPEG export (or 404 if none), `original` redirects to a presigned URL that lives under 10 minutes; `strip_gps` removes GPS tags from the served JPEG (exiftool on the fixture); the ZIP streams in store mode and contains every non-trashed asset of the folder.
+- [ ] **Step 2:** Download tests: `jpeg` mode serves the asset itself when it is a JPEG, otherwise the 1920 px `large` thumbnail, `original` redirects to a presigned URL that lives under 10 minutes; `strip_gps` removes GPS tags from the served JPEG (exiftool on the fixture); the ZIP streams in store mode and contains every non-trashed asset of the folder.
 - [ ] **Step 3:** Visitor page: clean grid, full screen view, password form, good on Pixel 5, nothing from the admin; Playwright covers password link, revoke and expiry (clock frozen in Go tests, relative dates in e2e).
 - [ ] **Step 4:** Commit and PR.
 
