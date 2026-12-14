@@ -1,0 +1,28 @@
+[Unit]
+Description=fotografia.app (%i)
+After=network-online.target
+
+[Service]
+User=fotografia
+# read by systemd as root before switching user, so the file can be root-only (chmod 600)
+EnvironmentFile=/etc/fotografia/%i.env
+ExecStart=/opt/fotografia/%i/current/fotografia
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/fotografia/%i
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+SystemCallFilter=@system-service
+LockPersonality=true
+RestrictNamespaces=true
+
+[Install]
+WantedBy=multi-user.target
