@@ -85,7 +85,13 @@ The CI key of the `deploy` user is shared with the other apps. On this repositor
 
 And the repository **variable** (not a secret) `PUBLIC_URL`, `https://fotografia.<domain>`. After each deploy, CI calls `$PUBLIC_URL/healthz` through the same path as users (DNS, TLS and Caddy), and the job fails if it does not respond. Without `DEPLOY_HOST` the deploy job does nothing. To require manual approval before each deploy, configure required reviewers on the `production` environment (Settings → Environments).
 
-## 6. Check
+## 6. Repository rules and auto-merge
+
+In the repository settings: General, Pull Requests: turn on **Allow auto-merge** and **Automatically delete head branches**, allow **merge commits** only. Then Settings, Rules, Rulesets, New ruleset, **Import a ruleset**, and pick `docs/ops/master-ruleset.json`. It requires a pull request and the seven checks (backend, lint, zizmor, vuln, web, e2e, build) on `master`, forbids deleting it and force pushes, and allows merge commits only.
+
+A pull request that is not a draft and is green merges itself once auto-merge is enabled on it. A draft never merges: that is how to hold one back. Every merge to `master` deploys; to keep a manual approval at the deploy step, set required reviewers on the `production` environment (Settings, Environments).
+
+## 7. Check
 
 After the first merge to `master`:
 
