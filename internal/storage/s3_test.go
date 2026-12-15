@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -87,7 +88,7 @@ func TestMultipartFlowAndPresignedURLs(t *testing.T) {
 	}
 	var parts []storage.Part
 	for n, body := range []string{"aaa", "bbb"} {
-		u, err := st.PresignPart(ctx, "2026/big.mp4", id, n+1, time.Minute)
+		u, err := st.PresignPart(ctx, "2026/big.mp4", id, n+1, 3, time.Minute)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -149,7 +150,7 @@ func TestStatAndListParts(t *testing.T) {
 	}
 
 	id, _ := st.CreateMultipart(ctx, "a/big.mp4")
-	u, _ := st.PresignPart(ctx, "a/big.mp4", id, 2, time.Minute)
+	u, _ := st.PresignPart(ctx, "a/big.mp4", id, 2, 2, time.Minute)
 	req, _ := http.NewRequestWithContext(ctx, http.MethodPut, u, strings.NewReader("bb"))
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {
@@ -179,5 +180,24 @@ func TestFakeAnswersCORS(t *testing.T) {
 	h := res.Header
 	if res.StatusCode != 204 || h.Get("Access-Control-Allow-Origin") != "*" || !strings.Contains(h.Get("Access-Control-Allow-Methods"), "PUT") || h.Get("Access-Control-Expose-Headers") != "ETag" {
 		t.Fatalf("preflight: %d %v", res.StatusCode, h)
+	}
+}
+
+// Presigned URLs stay on the endpoint's own host (path style) and sign the part's exact length.
+func TestPresignedURLsUsePathStyleAndSignTheLength(t *testing.T) {
+	st, err := storage.NewS3(storage.S3Config{Endpoint: "https://s3.us-east-005.backblazeb2.com", Bucket: "b", KeyID: "i", AppKey: "k"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	put, _ := st.PresignPart(context.Background(), "a/b.mp4", "u", 1, 5, time.Minute)
+	get, _ := st.PresignGet(context.Background(), "a/b.jpg", time.Minute, "b.jpg")
+	for _, raw := range []string{put, get} {
+		u, err := url.Parse(raw)
+		if err != nil || u.Scheme != "https" || u.Host != "s3.us-east-005.backblazeb2.com" || !strings.HasPrefix(u.Path, "/b/") {
+			t.Fatalf("presigned URL %s is not path style on the endpoint", u.Redacted())
+		}
+	}
+	if !strings.Contains(put, "content-length") {
+		t.Fatal("the part URL does not sign the content length")
 	}
 }

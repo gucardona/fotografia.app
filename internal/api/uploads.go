@@ -23,6 +23,8 @@ const (
 	_partTTL       = time.Hour // how long the presigned part URLs work
 )
 
+const _nameTaken = "Já existe um arquivo com esse nome nesta pasta"
+
 var _sha256Hex = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 // uploadRequest is what the browser sends to start (or resume) sending one file. The key is never the browser's:
@@ -107,9 +109,9 @@ func (s *Server) startUpload(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	taken := httpx.ValidationError(map[string]string{"name": "Já existe um arquivo com esse nome nesta pasta"})
+	taken := httpx.ValidationError(map[string]string{"name": _nameTaken})
 	var n int
-	if err := s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM assets WHERE key = ?`, key).Scan(&n); err != nil {
+	if err := s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM assets WHERE key = ? COLLATE NOCASE`, key).Scan(&n); err != nil {
 		return err
 	} else if n > 0 {
 		return taken
@@ -118,21 +120,22 @@ func (s *Server) startUpload(w http.ResponseWriter, r *http.Request) error {
 	res := uploadResponse{Status: "upload", PartSize: _partSize}
 	var open struct {
 		id        int64
+		key       string // as it was stored: it may differ from this request's key in case only
 		uploadID  string
 		size      int64
 		sha256    string
 		partsDone []storage.Part
 	}
-	err = s.DB.QueryRowContext(ctx, `SELECT id, upload_id, size, sha256 FROM uploads WHERE key = ? AND status = 'open'`, key).Scan(&open.id, &open.uploadID, &open.size, &open.sha256)
+	err = s.DB.QueryRowContext(ctx, `SELECT id, key, upload_id, size, sha256 FROM uploads WHERE key = ? COLLATE NOCASE AND status = 'open'`, key).Scan(&open.id, &open.key, &open.uploadID, &open.size, &open.sha256)
 	switch {
 	case err == nil:
 		if open.size != in.Size || open.sha256 != in.SHA256 {
 			return httpx.ValidationError(map[string]string{"name": "Já existe um envio em andamento com esse nome. Descarte-o antes de enviar outro arquivo"})
 		}
-		open.partsDone, err = store.ListParts(ctx, key, open.uploadID)
+		open.partsDone, err = store.ListParts(ctx, open.key, open.uploadID)
 		if err == nil {
 			res.ID = open.id
-			return s.answerUpload(ctx, w, store, key, open.uploadID, in.Size, open.partsDone, res)
+			return s.answerUpload(ctx, w, store, open.key, open.uploadID, in.Size, open.partsDone, res)
 		}
 		if !errors.Is(err, storage.ErrNotFound) {
 			return err
@@ -178,7 +181,11 @@ func (s *Server) answerUpload(ctx context.Context, w http.ResponseWriter, store 
 		if have[n] {
 			continue
 		}
-		u, err := store.PresignPart(ctx, key, uploadID, n, _partTTL)
+		partLen := int64(_partSize)
+		if n == partCount(size) {
+			partLen = size - int64(n-1)*_partSize
+		}
+		u, err := store.PresignPart(ctx, key, uploadID, n, partLen, _partTTL)
 		if err != nil {
 			return err
 		}
@@ -226,6 +233,17 @@ func (s *Server) completeUpload(w http.ResponseWriter, r *http.Request) error {
 	}
 	store, err := s.store()
 	if err != nil {
+		return err
+	}
+	// the key may have appeared since the upload started (a sync from the PC, another tab): joining the parts
+	// would overwrite it, so look again right before
+	if _, err := store.Stat(ctx, key); err == nil {
+		_ = store.AbortMultipart(ctx, key, uploadID)
+		if _, err := s.DB.ExecContext(ctx, `UPDATE uploads SET status = 'aborted' WHERE id = ?`, id); err != nil {
+			return err
+		}
+		return httpx.ValidationError(map[string]string{"name": _nameTaken})
+	} else if !errors.Is(err, storage.ErrNotFound) {
 		return err
 	}
 	if err := store.CompleteMultipart(ctx, key, uploadID, parts); err != nil {

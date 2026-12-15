@@ -16,7 +16,7 @@ func TestBuildKey(t *testing.T) {
 		{"dots and a leading slash", ev, day, "X", "", "/../..//etc/a..b.jpeg", "2026/2026-09_Serra-Catarinense/2026-09-06_X/a.b.jpeg"},
 		{"double hyphen kept", ev, day, "X", "", "a--b.jpg", "2026/2026-09_Serra-Catarinense/2026-09-06_X/a--b.jpg"},
 		{"windows path", ev, day, "X", "", `C:\fotos\a.heic`, "2026/2026-09_Serra-Catarinense/2026-09-06_X/a.heic"},
-		{"case-insensitive extension", ev, day, "X", "", "a.XmP", "2026/2026-09_Serra-Catarinense/2026-09-06_X/a.XmP"},
+		{"case-insensitive extension", ev, day, "X", "", "a.PNG", "2026/2026-09_Serra-Catarinense/2026-09-06_X/a.PNG"},
 	}
 	for _, c := range ok {
 		got, err := BuildKey("2026", c.event, c.day, c.place, c.sub, c.file)
@@ -25,6 +25,19 @@ func TestBuildKey(t *testing.T) {
 		} else if _, parsed := ParseKey(got); !parsed || !strings.HasPrefix(got, "2026/2026-09_Serra-Catarinense/") {
 			t.Errorf("%s: %q does not parse back under the chosen folder", c.name, got)
 		}
+	}
+
+	// presets go under _presets/ and ignore the folder fields, even invalid ones
+	for _, file := range []string{"Meu Preset.XmP", "/../Meu Preset.xmp"} {
+		if got, err := BuildKey("", "", "", "", "", file); err != nil || got != "_presets/Meu-Preset."+file[len(file)-3:] {
+			t.Errorf("preset %q: %q, %v", file, got, err)
+		}
+	}
+	if got, _ := BuildKey("2026", ev, day, "X", "01-Originals", "a.xmp"); got != "_presets/a.xmp" {
+		t.Errorf("preset with folder fields: %q", got)
+	}
+	if _, parsed := ParseKey("_presets/a.xmp"); !parsed {
+		t.Error("a preset key does not parse")
 	}
 
 	bad := []struct{ name, year, event, day, place, sub, file, field, msg string }{

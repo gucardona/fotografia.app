@@ -271,3 +271,66 @@ func mustExec(t *testing.T, db *sql.DB, q string, args ...any) {
 		t.Fatal(err)
 	}
 }
+
+// A key that appears between the start and the complete (a sync from the PC) is not overwritten.
+func TestUploadCompleteRefusesAKeyThatAppearedMeanwhile(t *testing.T) {
+	app, c, fake := newUploadApp(t)
+	var up upRes
+	c.Do("POST", "/api/uploads", request("a.jpg", []byte("mine")), 200, &up)
+	etag := putPart(t, up.Parts[0].URL, []byte("mine"))
+	fake.Put(_day+"/a.jpg", []byte("theirs"))
+	var body struct {
+		Error struct{ Fields map[string]string }
+	}
+	st := c.DoRaw("POST", "/api/uploads/"+itoa(up.ID)+"/complete", map[string]any{"parts": []map[string]any{{"n": 1, "etag": etag}}}, &body)
+	if st != 400 || body.Error.Fields["name"] == "" {
+		t.Fatalf("status %d, %v", st, body.Error.Fields)
+	}
+	if b, _ := fake.Data(_day + "/a.jpg"); string(b) != "theirs" {
+		t.Fatalf("the object was overwritten with %q", b)
+	}
+	if n := apitest.CountRows(t, app, `SELECT COUNT(*) FROM uploads WHERE status = 'aborted'`); n != 1 {
+		t.Fatal("the upload was not aborted")
+	}
+	if n := apitest.CountRows(t, app, `SELECT COUNT(*) FROM assets`); n != 0 {
+		t.Fatal("an asset was recorded")
+	}
+}
+
+// Keys that differ only in case are the same key: the PC's file system does not tell them apart.
+func TestUploadKeysCollideWhateverTheirCase(t *testing.T) {
+	app, c, _ := newUploadApp(t)
+	mustExec(t, app.Server().DB, `INSERT INTO folders (id, name, path) VALUES (1, 'x', 'x')`)
+	mustExec(t, app.Server().DB, `INSERT INTO assets (folder_id, key, kind, sha256, size, etag) VALUES (1, ?, 'photo', 'z', 1, 'e')`, _day+"/IMG_1.jpg")
+	if st := c.Status("POST", "/api/uploads", request("IMG_1.JPG", []byte("a"))); st != 400 {
+		t.Errorf("IMG_1.JPG against IMG_1.jpg: status %d, want 400", st)
+	}
+	other := request("IMG_1.jpg", []byte("b"))
+	other.Folder.Event = "2026-09_serra" // the folder differs only in case
+	if st := c.Status("POST", "/api/uploads", other); st != 400 {
+		t.Errorf("folder differing in case: status %d, want 400", st)
+	}
+
+	data := bytes.Repeat([]byte("v"), 10<<20+1)
+	var first, again upRes
+	c.Do("POST", "/api/uploads", request("clip.mov", data), 200, &first)
+	if st := c.Status("POST", "/api/uploads", request("CLIP.MOV", []byte("other"))); st != 400 {
+		t.Errorf("open upload under another case with other content: status %d, want 400", st)
+	}
+	c.Do("POST", "/api/uploads", request("CLIP.MOV", data), 200, &again) // the same file: it resumes the open one
+	if again.ID != first.ID || len(again.Parts) != 2 {
+		t.Errorf("resume under another case: %+v", again)
+	}
+}
+
+// Presets go to _presets/ whatever the folder fields are.
+func TestUploadPresetGoesUnderPresets(t *testing.T) {
+	_, c, _ := newUploadApp(t)
+	var up upRes
+	c.Do("POST", "/api/uploads", request("Meu Preset.xmp", []byte("<x/>")), 200, &up)
+	var list []struct{ Key string }
+	c.Do("GET", "/api/uploads", nil, 200, &list)
+	if len(list) != 1 || list[0].Key != "_presets/Meu-Preset.xmp" {
+		t.Fatalf("list = %+v", list)
+	}
+}

@@ -278,6 +278,9 @@ func TestUploadsMigrationRollback(t *testing.T) {
 	if _, err := d.Exec(`INSERT INTO uploads (key, upload_id, name, size, sha256, folder, part_size, created_at) VALUES ('a/b.jpg', 'v', 'b.jpg', 1, 's', 'a', 10, 't')`); err == nil {
 		t.Error("two open uploads for one key were accepted")
 	}
+	if _, err := d.Exec(`INSERT INTO uploads (key, upload_id, name, size, sha256, folder, part_size, created_at) VALUES ('A/B.JPG', 'v', 'B.JPG', 1, 's', 'A', 10, 't')`); err == nil {
+		t.Error("an open upload whose key differs only in case was accepted")
+	}
 	mustExec(t, d, `UPDATE uploads SET status = 'aborted'`)
 	mustExec(t, d, `INSERT INTO uploads (key, upload_id, name, size, sha256, folder, part_size, created_at) VALUES ('a/b.jpg', 'v', 'b.jpg', 1, 's', 'a', 10, 't')`)
 	mustExec(t, d, `DROP TABLE uploads; PRAGMA user_version = 3;`)

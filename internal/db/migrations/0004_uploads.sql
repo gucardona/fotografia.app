@@ -18,4 +18,5 @@ CREATE TABLE uploads (
   status     TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','done','aborted')),
   created_at TEXT NOT NULL
 );
-CREATE UNIQUE INDEX uploads_open_key ON uploads(key) WHERE status = 'open';
+-- keys collide whatever their case: the PC's file system does not tell IMG_1.JPG from IMG_1.jpg
+CREATE UNIQUE INDEX uploads_open_key ON uploads(key COLLATE NOCASE) WHERE status = 'open';

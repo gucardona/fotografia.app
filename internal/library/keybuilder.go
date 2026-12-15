@@ -43,8 +43,16 @@ func slug(s string) string {
 // never from a raw key. event is "<YYYY-MM>_<name>", day is "<YYYY-MM-DD>" or "<YYYY-MM>-xx" (unknown) or empty for an
 // event without day folders (then place is empty too), sub is "", "01-Originals" or "02-Exports". Names are
 // sanitized (accents folded, spaces as hyphens, "#", "..", directories dropped); a field that cannot be made valid
-// is refused with a *FieldError. The result always starts with the event folder.
+// is refused with a *FieldError. The result always starts with the event folder, except an .xmp preset, which goes to _presets/<name> and ignores
+// the folder fields.
 func BuildKey(year, event, day, place, sub, filename string) (string, error) {
+	name := cleanName(filename)
+	if strings.EqualFold(path.Ext(name), ".xmp") {
+		if len(name) > _maxName {
+			return "", &FieldError{"name", "Nome do arquivo muito longo"}
+		}
+		return "_presets/" + name, nil // presets live under one prefix whatever the folder fields say
+	}
 	if !_yearPattern.MatchString(year) {
 		return "", &FieldError{"year", "Ano inválido"}
 	}
@@ -70,9 +78,6 @@ func BuildKey(year, event, day, place, sub, filename string) (string, error) {
 	default:
 		return "", &FieldError{"sub", "Pasta inválida"}
 	}
-	name := path.Base(strings.ReplaceAll(filename, `\`, "/"))
-	name = _accents.Replace(strings.Join(strings.Fields(name), "-"))
-	name = strings.Trim(_dots.ReplaceAllString(_nameDrop.ReplaceAllString(name, ""), "."), ".")
 	if !_extensions[strings.ToLower(path.Ext(name))] {
 		return "", &FieldError{"name", "Tipo de arquivo não aceito"}
 	}
@@ -80,6 +85,13 @@ func BuildKey(year, event, day, place, sub, filename string) (string, error) {
 		return "", &FieldError{"name", "Nome do arquivo muito longo"}
 	}
 	return dir + "/" + name, nil
+}
+
+// cleanName is the file name without directories, with accents folded, spaces as hyphens and only safe characters.
+func cleanName(filename string) string {
+	name := path.Base(strings.ReplaceAll(filename, `\`, "/"))
+	name = _accents.Replace(strings.Join(strings.Fields(name), "-"))
+	return strings.Trim(_dots.ReplaceAllString(_nameDrop.ReplaceAllString(name, ""), "."), ".")
 }
 
 // validDay reports whether s is a real calendar date.

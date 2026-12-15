@@ -48,8 +48,8 @@ type Store interface {
 	PresignGet(ctx context.Context, key string, ttl time.Duration, filename string) (string, error)
 	// CreateMultipart starts a multipart upload and returns its id.
 	CreateMultipart(ctx context.Context, key string) (uploadID string, err error)
-	// PresignPart returns a URL the browser PUTs part number part (from 1) to.
-	PresignPart(ctx context.Context, key, uploadID string, part int, ttl time.Duration) (string, error)
+	// PresignPart returns a URL the browser PUTs part number part (from 1) to; the URL is only good for a body of exactly size bytes.
+	PresignPart(ctx context.Context, key, uploadID string, part int, size int64, ttl time.Duration) (string, error)
 	// CompleteMultipart joins the parts into the object.
 	CompleteMultipart(ctx context.Context, key, uploadID string, parts []Part) error
 	// ListParts lists the parts already uploaded to a multipart upload, or ErrNotFound when it no longer exists.

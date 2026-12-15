@@ -43,7 +43,9 @@ func NewS3(cfg S3Config) (*S3Store, error) {
 		region = p[1]
 	}
 	c := s3.New(s3.Options{
-		Region:       region,
+		Region: region,
+		// presigned URLs must stay on the endpoint's own origin (the CSP allows only that one), not <bucket>.<endpoint>
+		UsePathStyle: true,
 		BaseEndpoint: aws.String(cfg.Endpoint),
 		Credentials:  credentials.NewStaticCredentialsProvider(cfg.KeyID, cfg.AppKey, ""),
 		// B2 does not take the SDK's default checksum trailers; send them only where the API requires.
@@ -125,8 +127,8 @@ func (s *S3Store) CreateMultipart(ctx context.Context, key string) (string, erro
 }
 
 // PresignPart implements Store.
-func (s *S3Store) PresignPart(ctx context.Context, key, uploadID string, part int, ttl time.Duration) (string, error) {
-	r, err := s.presign.PresignUploadPart(ctx, &s3.UploadPartInput{Bucket: &s.bucket, Key: &key, UploadId: &uploadID, PartNumber: aws.Int32(int32(part))}, //nolint:gosec // part numbers are 1 to 10000
+func (s *S3Store) PresignPart(ctx context.Context, key, uploadID string, part int, size int64, ttl time.Duration) (string, error) {
+	r, err := s.presign.PresignUploadPart(ctx, &s3.UploadPartInput{Bucket: &s.bucket, Key: &key, UploadId: &uploadID, PartNumber: aws.Int32(int32(part)), ContentLength: aws.Int64(size)}, //nolint:gosec // part numbers are 1 to 10000
 		s3.WithPresignExpires(ttl))
 	if err != nil {
 		return "", err
