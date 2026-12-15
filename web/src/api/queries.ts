@@ -1,6 +1,6 @@
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
-import { api } from "./client";
+import { ApiError, api } from "./client";
 import type { Album, AssetDetail, AssetPage, FolderNode, Me } from "./types";
 
 export const useMe = () => useQuery({ queryKey: ["me"], queryFn: () => api.get<Me>("/me"), staleTime: 60_000 });
@@ -16,7 +16,9 @@ export const useFolderAssets = (id: number) =>
     getNextPageParam: (p) => p.next_cursor ?? undefined,
   });
 
-export const useAsset = (id: number) => useQuery({ queryKey: ["asset", id], queryFn: () => api.get<AssetDetail>(`/assets/${id}`) });
+/** One asset's detail; a 404 (trashed, gone, not a photo) is final, so it is not retried. */
+export const useAsset = (id: number) =>
+  useQuery({ queryKey: ["asset", id], queryFn: () => api.get<AssetDetail>(`/assets/${id}`), retry: (n, e) => !(e instanceof ApiError && e.status === 404) && n < 2 });
 
 export const useAlbums = () => useQuery({ queryKey: ["albums"], queryFn: () => api.get<Album[]>("/albums") });
 

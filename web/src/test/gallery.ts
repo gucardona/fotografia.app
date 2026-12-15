@@ -31,7 +31,8 @@ export function galleryApi(assets = [
     if (url === "/api/folders") return { body: tree };
     if (url.startsWith("/api/folders/") && url.includes("/assets")) return { body: { assets, next_cursor: null } };
     const one = url.match(/^\/api\/assets\/(\d+)$/);
-    if (one && m === "GET") return { body: detail({ ...assets.find((a) => a.id === Number(one[1])), id: Number(one[1]) }) };
+    const known = one && assets.find((a) => a.id === Number(one[1]));
+    if (one && m === "GET") return known ? { body: detail({ ...known }) } : { status: 404 };
     if (one && m === "PATCH") return { body: detail({ id: Number(one[1]), favorite: JSON.parse(init.body as string).favorite }) };
     if (url === "/api/albums" && m === "GET") return { body: albums };
     if (url === "/api/albums" && m === "POST") {

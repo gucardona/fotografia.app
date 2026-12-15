@@ -1,7 +1,14 @@
 import { screen, waitFor, within } from "@testing-library/react";
-import { Route, Routes } from "react-router";
+import { Route, Routes, useLocation, useNavigate } from "react-router";
 import { describe, expect, it } from "vitest";
-import { galleryApi } from "../test/gallery";
+
+/** Shows where the router is, with a Back button, so a test can see the history. */
+function Where() {
+  const l = useLocation();
+  const navigate = useNavigate();
+  return <><output aria-label="local">{l.pathname + l.search}</output><button type="button" onClick={() => navigate(-1)}>Voltar</button></>;
+}
+import { galleryApi, item } from "../test/gallery";
 import { renderApp } from "../test/fixtures";
 import { Folder } from "./Folder";
 import { Gallery } from "./Gallery";
@@ -78,7 +85,7 @@ describe("Folder", () => {
   it("shows a video by its frame with a download and no player", async () => {
     galleryApi();
     renderFolder();
-    (await screen.findByRole("button", { name: "Abrir c.mp4" })).click();
+    (await screen.findByRole("button", { name: /^Abrir c\.mp4/ })).click();
     const viewer = await screen.findByRole("dialog", { name: "c.mp4" });
     expect(await within(viewer).findByRole("link", { name: "Baixar original" })).toBeTruthy();
     expect(viewer.querySelector("video")).toBeNull();
@@ -95,5 +102,59 @@ describe("Folder", () => {
     await waitFor(() => expect(toast).toHaveBeenCalledWith("Foto adicionada a Favoritas"));
     const post = fetch.mock.calls.find(([u, init]) => u === "/api/albums/5/assets" && init?.method === "POST")!;
     expect(JSON.parse(post[1]!.body as string)).toEqual({ asset_id: 1 });
+  });
+
+  const renderWhere = (route: string | string[]) =>
+    renderApp(<><Routes><Route path="/pasta/:id" element={<Folder />} /></Routes><Where /></>, undefined, route);
+  const where = () => screen.getByLabelText("local").textContent;
+
+  it("closing a photo opened from the app leaves no extra history entry: Back goes to the page before the folder", async () => {
+    galleryApi();
+    renderWhere(["/", "/pasta/2"]);
+    (await screen.findByRole("button", { name: "Abrir rio.jpg" })).click();
+    await screen.findByRole("dialog", { name: "rio.jpg" });
+    expect(where()).toBe("/pasta/2?foto=1");
+    (await screen.findByRole("button", { name: "Fechar" })).click();
+    await waitFor(() => expect(where()).toBe("/pasta/2"));
+    screen.getByRole("button", { name: "Voltar" }).click();
+    await waitFor(() => expect(where()).toBe("/"));
+  });
+
+  it("closing a deep-linked photo replaces the entry, so Back still goes to the previous page", async () => {
+    galleryApi();
+    renderWhere(["/", "/pasta/2?foto=1"]);
+    (await screen.findByRole("button", { name: "Fechar" })).click();
+    await waitFor(() => expect(where()).toBe("/pasta/2"));
+    screen.getByRole("button", { name: "Voltar" }).click();
+    await waitFor(() => expect(where()).toBe("/"));
+  });
+
+  it("ignores arrows with a modifier key and while the album sheet is open", async () => {
+    galleryApi(undefined, [{ id: 5, name: "Favoritas", count: 0, cover_asset_id: null }]);
+    renderFolder();
+    (await screen.findByRole("button", { name: "Abrir a.jpg" })).click();
+    await screen.findByRole("dialog", { name: "a.jpg" });
+    for (const mod of ["altKey", "metaKey", "ctrlKey", "shiftKey"]) document.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", [mod]: true }));
+    expect(screen.getByRole("dialog", { name: "a.jpg" })).toBeTruthy();
+    (await screen.findByRole("button", { name: "Adicionar a um álbum" })).click();
+    await screen.findByRole("dialog", { name: "Adicionar a um álbum" });
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight" }));
+    expect(screen.getByRole("dialog", { name: "a.jpg" })).toBeTruthy();
+  });
+
+  it("says so when the photo is not in the folder, with no arrows and no endless skeleton", async () => {
+    galleryApi();
+    renderApp(<Routes><Route path="/pasta/:id" element={<Folder />} /></Routes>, undefined, "/pasta/2?foto=99");
+    expect(await screen.findByText("Esta foto não está mais disponível.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Próxima foto" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Foto anterior" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Fechar" })).toBeTruthy();
+  });
+
+  it("names a favorite and a video in the tile's label, after the file name", async () => {
+    galleryApi([item(1, "a.jpg", "2026-09-06T10:00:00", { favorite: true }), item(3, "c.mp4", "2026-09-06T11:00:00", { kind: "video" })]);
+    renderFolder();
+    expect(await screen.findByRole("button", { name: "Abrir a.jpg, favorita" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Abrir c.mp4, vídeo" })).toBeTruthy();
   });
 });

@@ -15,20 +15,24 @@ import { Thumb } from "./PhotoGrid";
  * previous and next in the list it was opened from, the favorite mark, the download, the albums, and what the camera
  * recorded. A video shows its frame and the download, nothing more. `onMore` asks the list for its next page.
  */
-export function Viewer({ assets, id, onSelect, onClose, onMore }: {
+export function Viewer({ assets, loaded, id, onSelect, onClose, onMore }: {
   assets: AssetItem[];
+  /** The list has no more pages to load: an id that is not in it is not in this folder or album. */
+  loaded: boolean;
   id: number;
   onSelect: (id: number) => void;
   onClose: () => void;
   onMore?: () => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const closed = useRef(false); // Chromium can report the close of a dialog that holds another dialog twice; going Back twice would leave the folder
   const [albumsOpen, setAlbumsOpen] = useState(false);
   const i = assets.findIndex((a) => a.id === id);
   const item = assets[i];
   const prev = assets[i - 1];
   const next = assets[i + 1];
-  const { data: d } = useAsset(id);
+  const { data: d, isError } = useAsset(id);
+  const missing = isError || (loaded && i === -1);
 
   useEffect(() => {
     const dlg = ref.current;
@@ -41,23 +45,24 @@ export function Viewer({ assets, id, onSelect, onClose, onMore }: {
   // on the document, not the dialog: a button that turns disabled (the last photo's "next") drops the focus to the body
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.altKey || e.metaKey || e.ctrlKey || e.shiftKey || albumsOpen) return; // browser shortcuts, and the album sheet's own keys
       if (e.key === "ArrowLeft" && prev) onSelect(prev.id);
       if (e.key === "ArrowRight" && next) onSelect(next.id);
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [prev, next, onSelect]);
+  }, [prev, next, onSelect, albumsOpen]);
 
   return (
-    <dialog ref={ref} className="viewer" aria-label={item?.name ?? d?.name ?? "Foto"} onClose={onClose}>
+    <dialog ref={ref} className="viewer" aria-label={item?.name ?? d?.name ?? "Foto"} onClose={() => { if (!closed.current) { closed.current = true; onClose(); } }}>
       <div className="viewer-stage">
         <button type="button" className="icon-btn viewer-close" aria-label="Fechar" onClick={() => ref.current?.close()}>✕</button>
-        <button type="button" className="icon-btn viewer-nav prev" aria-label="Foto anterior" disabled={!prev} onClick={() => prev && onSelect(prev.id)}>‹</button>
-        <Thumb asset={{ id, name: item?.name ?? d?.name ?? "" }} size="large" />
-        <button type="button" className="icon-btn viewer-nav next" aria-label="Próxima foto" disabled={!next} onClick={() => next && onSelect(next.id)}>›</button>
+        {i >= 0 && <button type="button" className="icon-btn viewer-nav prev" aria-label="Foto anterior" disabled={!prev} onClick={() => prev && onSelect(prev.id)}>‹</button>}
+        {missing ? <p className="viewer-error" role="alert">Esta foto não está mais disponível.</p> : <Thumb asset={{ id, name: item?.name ?? d?.name ?? "" }} size="large" />}
+        {i >= 0 && <button type="button" className="icon-btn viewer-nav next" aria-label="Próxima foto" disabled={!next} onClick={() => next && onSelect(next.id)}>›</button>}
       </div>
       <div className="viewer-panel">
-        {d ? <Panel d={d} onAlbums={() => setAlbumsOpen(true)} /> : <div className="skeleton" />}
+        {!missing && (d ? <Panel d={d} onAlbums={() => setAlbumsOpen(true)} /> : <div className="skeleton" />)}
       </div>
       <AlbumSheet open={albumsOpen} onClose={() => setAlbumsOpen(false)} assetId={id} />
     </dialog>
