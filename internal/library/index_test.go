@@ -174,11 +174,81 @@ func TestIndexSendsAPurgedHashStraightToTheTrash(t *testing.T) {
 	}
 }
 
-func TestIndexKeepsOneRowForTwoKeysWithTheSameContent(t *testing.T) {
+func TestIndexCountsDuplicatesAndDoesNotDownloadThemAgain(t *testing.T) {
 	fake, st, d := setup(t)
 	fake.Put(_day+"a.jpg", []byte("twin"))
 	fake.Put(_day+"b.jpg", []byte("twin"))
+	if r := run(t, st, d); r.Added != 1 || r.Duplicates != 1 {
+		t.Fatalf("run = %+v, want 1 added and 1 duplicate", r)
+	}
+	gets := st.gets
+	if r := run(t, st, d); r.Duplicates != 1 || r.Added+r.Changed != 0 || st.gets != gets {
+		t.Fatalf("second run = %+v with %d downloads, want the duplicate counted and none read", r, st.gets-gets)
+	}
+
+	fake.Delete(_day + "b.jpg") // the twin leaves: nothing is remembered about it
+	run(t, st, d)
+	if got := one(t, d, `SELECT COUNT(*) FROM skipped`); got != "0" {
+		t.Errorf("%s skipped rows after the twin left", got)
+	}
+	fake.Put(_day+"b.jpg", []byte("twin"))
+	fake.Delete(_day + "a.jpg") // now b is the only holder of the content: the old row moves to it
+	if r := run(t, st, d); r.Moved != 1 || r.Duplicates != 0 {
+		t.Errorf("run = %+v, want a move", r)
+	}
+}
+
+func TestIndexKnownKeyThatBecomesATwinKeepsNoStaleRow(t *testing.T) {
+	fake, st, d := setup(t)
+	fake.Put(_day+"a.jpg", []byte("one"))
+	fake.Put(_day+"b.jpg", []byte("two"))
+	run(t, st, d)
+	fake.Put(_day+"b.jpg", []byte("one")) // b now equals a
+	if r := run(t, st, d); r.Duplicates != 1 || r.Changed != 0 {
+		t.Fatalf("run = %+v, want 1 duplicate", r)
+	}
+	if got := one(t, d, `SELECT hidden FROM assets WHERE key = ?`, _day+"b.jpg"); got != "1" {
+		t.Errorf("b's row still shows content it no longer has (hidden = %s)", got)
+	}
+	fake.Put(_day+"b.jpg", []byte("three")) // and then changes again
+	if r := run(t, st, d); r.Changed != 1 || r.Duplicates != 0 {
+		t.Fatalf("run = %+v, want b back as changed", r)
+	}
+	if got := one(t, d, `SELECT hidden || sha256 FROM assets WHERE key = ?`, _day+"b.jpg"); got != "0"+sum("three") {
+		t.Errorf("b = %q", got)
+	}
+}
+
+// failingStore fails to read one key.
+type failingStore struct {
+	storage.Store
+	bad string
+}
+
+func (f failingStore) Get(ctx context.Context, key string) (io.ReadCloser, error) {
+	if key == f.bad {
+		return nil, fmt.Errorf("boom")
+	}
+	return f.Store.Get(ctx, key)
+}
+
+func TestIndexGoesOnWhenOneObjectCannotBeRead(t *testing.T) {
+	fake, st, d := setup(t)
+	fake.Put(_day+"a.jpg", []byte("a"))
+	fake.Put(_day+"b.jpg", []byte("b"))
+	if r := run(t, failingStore{st, _day + "a.jpg"}, d); r.Failed != 1 || r.Added != 1 {
+		t.Fatalf("run = %+v, want 1 failed and 1 added", r)
+	}
 	if r := run(t, st, d); r.Added != 1 {
-		t.Fatalf("run = %+v, want 1 added (the duplicate is skipped, not an error)", r)
+		t.Fatalf("next run = %+v, want the failed key added", r)
+	}
+}
+
+func TestIndexIgnoresB2FolderMarkers(t *testing.T) {
+	fake, st, d := setup(t)
+	fake.Put(_day+".bzEmpty", []byte{})
+	fake.Put(_day+"a.jpg", []byte("a"))
+	if r := run(t, st, d); r.Added != 1 {
+		t.Fatalf("run = %+v, want only a.jpg", r)
 	}
 }

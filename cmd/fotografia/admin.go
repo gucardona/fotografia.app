@@ -51,7 +51,7 @@ func runIndex(ctx context.Context, getenv func(string) string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Printf("added %d, changed %d, hidden %d, moved %d\n", res.Added, res.Changed, res.Hidden, res.Moved)
+	fmt.Printf("added %d, changed %d, hidden %d, moved %d, duplicates %d, failed %d\n", res.Added, res.Changed, res.Hidden, res.Moved, res.Duplicates, res.Failed)
 	return nil
 }
 

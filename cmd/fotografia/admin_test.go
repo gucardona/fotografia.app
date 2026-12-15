@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -94,13 +95,24 @@ func TestSetPasswordRefusesATerminalAndTooLongInput(t *testing.T) {
 func TestIndexListsTheBucketIntoTheDatabase(t *testing.T) {
 	fake := fakes3.New(t, "b")
 	fake.Put("2026/2026-12_Evento/a.jpg", []byte("a"))
+	fake.Put("2026/2026-12_Evento/b.jpg", []byte("a"))
 	path := filepath.Join(t.TempDir(), "f.db")
 	env := map[string]string{
 		"FOTOGRAFIA_DB_PATH": path, "FOTOGRAFIA_B2_ENDPOINT": fake.URL, "FOTOGRAFIA_B2_BUCKET": "b",
 		"FOTOGRAFIA_B2_KEY_ID": "id", "FOTOGRAFIA_B2_APP_KEY": "k",
 	}
-	if err := runAdmin(context.Background(), []string{"index"}, strings.NewReader(""), func(k string) string { return env[k] }); err != nil {
+	r, w, _ := os.Pipe()
+	stdout := os.Stdout
+	os.Stdout = w
+	err := runAdmin(context.Background(), []string{"index"}, strings.NewReader(""), func(k string) string { return env[k] })
+	os.Stdout = stdout
+	_ = w.Close()
+	out, _ := io.ReadAll(r)
+	if err != nil {
 		t.Fatal(err)
+	}
+	if !strings.Contains(string(out), "added 1,") || !strings.Contains(string(out), "duplicates 1") {
+		t.Fatalf("output %q", out)
 	}
 	d, err := db.Open(path)
 	if err != nil {

@@ -118,8 +118,8 @@ func TestOpenCreatesTheBaseline(t *testing.T) {
 		}
 		tables = append(tables, n)
 	}
-	if got := strings.Join(tables, ","); got != "assets,folders,purged,sessions,users" {
-		t.Errorf("tables = %s, want assets,folders,purged,sessions,users", got)
+	if got := strings.Join(tables, ","); got != "assets,folders,purged,sessions,skipped,users" {
+		t.Errorf("tables = %s, want assets,folders,purged,sessions,skipped,users", got)
 	}
 	if v := count(t, d, `PRAGMA user_version`); v != 2 || v != latestVersion() {
 		t.Errorf("user_version = %d, want 2 (the baseline plus the library migration)", v)

@@ -14,6 +14,7 @@ func TestPostIndexListsTheBucketIntoTheLibrary(t *testing.T) {
 	fake := fakes3.New(t, "b")
 	fake.Put("2026/2026-12_Evento/a.jpg", []byte("a"))
 	fake.Put("stray.jpg", []byte("b"))
+	fake.Put("copy.jpg", []byte("b"))
 	app := apitest.NewWith(t, func(c *config.Config) {
 		c.B2 = storage.S3Config{Endpoint: fake.URL, Bucket: "b", KeyID: "id", AppKey: "k"}
 	})
@@ -21,8 +22,8 @@ func TestPostIndexListsTheBucketIntoTheLibrary(t *testing.T) {
 
 	var res library.Result
 	c.Do("POST", "/api/index", nil, 200, &res)
-	if res.Added != 2 {
-		t.Fatalf("result = %+v, want 2 added", res)
+	if res.Added != 2 || res.Duplicates != 1 {
+		t.Fatalf("result = %+v, want 2 added and 1 duplicate", res)
 	}
 	var n int
 	if err := app.Server().DB.QueryRow(`SELECT COUNT(*) FROM assets`).Scan(&n); err != nil || n != 2 {

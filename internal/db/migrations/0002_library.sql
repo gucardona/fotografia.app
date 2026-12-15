@@ -3,7 +3,7 @@
 -- Rollback (the previous binary refuses schema version 2): stop the service, restore <db>.pre-v1.bak, which the
 -- first start with this migration saved before it ran, and start the previous binary. Restoring loses what was
 -- written after the migration, but the bucket is the source of truth and `fotografia admin index` rebuilds the
--- library from it. The same effect by hand, with no copy: DROP TABLE purged; DROP TABLE assets;
+-- library from it. The same effect by hand, with no copy: DROP TABLE skipped; DROP TABLE purged; DROP TABLE assets;
 -- DROP TABLE folders; PRAGMA user_version = 1;
 CREATE TABLE folders (
   id             INTEGER PRIMARY KEY,
@@ -37,4 +37,13 @@ CREATE INDEX assets_folder ON assets(folder_id);
 CREATE TABLE purged (
   sha256    TEXT PRIMARY KEY,
   purged_at TEXT NOT NULL
+) WITHOUT ROWID;
+
+-- Keys the index left out because another live asset has the same content. Remembered so they are counted, not
+-- downloaded again, until their size or ETag changes.
+CREATE TABLE skipped (
+  key    TEXT PRIMARY KEY,
+  etag   TEXT NOT NULL,
+  size   INTEGER NOT NULL,
+  sha256 TEXT NOT NULL
 ) WITHOUT ROWID;

@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io"
+	"log/slog"
 	"mime"
 	"path"
 	"strings"
@@ -22,6 +23,9 @@ type Result struct {
 	Changed int `json:"changed"`
 	Hidden  int `json:"hidden"`
 	Moved   int `json:"moved"`
+	// Duplicates counts keys left out because another live asset has the same content; Failed, objects that could not be read.
+	Duplicates int `json:"duplicates"`
+	Failed     int `json:"failed"`
 }
 
 // _noFolder is the name of the folder for keys that do not follow the bucket layout, so Gustavo can fix them.
@@ -40,26 +44,33 @@ type row struct {
 
 // Index reconciles the database with the bucket: new keys become assets (hashed by streaming them once),
 // keys whose size or ETag changed are read again, keys that left the bucket are hidden and the same content under
-// a new key moves its row. It never deletes a row. Safe to run again at any time.
+// a new key moves its row. It never deletes an asset row. Safe to run again at any time.
 //
-// shortcut: a key whose content equals another live asset that is still in the bucket is skipped (the live-sha256
-// index allows one row per content), upgrade when duplicates need showing in the gallery.
+// A key whose content equals another live asset that is still in the bucket cannot have its own row (the live
+// sha256 is unique): it is remembered in "skipped", counted in Duplicates and not downloaded again until its
+// ETag or size changes. A trashed row whose key gets new content stays trashed. An object that cannot be read
+// is logged by key, counted in Failed and left for the next run. Hiding only runs after a complete listing.
 func Index(ctx context.Context, store storage.Store, db *sql.DB) (Result, error) {
 	var res Result
+	byKey, byHash, err := load(ctx, db)
+	if err != nil {
+		return res, err
+	}
+	skipped, err := loadSkipped(ctx, db)
+	if err != nil {
+		return res, err
+	}
 	var objs []storage.Object
 	listed := map[string]bool{}
 	if err := store.List(ctx, "", func(o storage.Object) error {
-		if !strings.HasSuffix(o.Key, "/") { // a folder placeholder, not a file
+		// a folder placeholder, or the marker B2's web console leaves in an "empty folder", is not a file
+		if !strings.HasSuffix(o.Key, "/") && path.Base(o.Key) != ".bzEmpty" {
 			objs = append(objs, o)
 			listed[o.Key] = true
 		}
 		return nil
 	}); err != nil {
 		return res, fmt.Errorf("list the bucket: %w", err)
-	}
-	byKey, byHash, err := load(ctx, db)
-	if err != nil {
-		return res, err
 	}
 	folders := map[string]int64{}
 	for _, o := range objs {
@@ -73,20 +84,37 @@ func Index(ctx context.Context, store storage.Store, db *sql.DB) (Result, error)
 			}
 			continue
 		}
-		sha, err := hash(ctx, store, o.Key)
-		if err != nil {
-			return res, fmt.Errorf("read %s: %w", o.Key, err)
+		sk, wasSkipped := skipped[o.Key]
+		sha := sk.sha
+		if !wasSkipped || sk.etag != o.ETag || sk.size != o.Size {
+			if sha, err = hash(ctx, store, o.Key); err != nil {
+				slog.WarnContext(ctx, "index: cannot read object", "key", o.Key, "err", err)
+				res.Failed++
+				continue
+			}
 		}
 		twin, twinned := byHash[sha]
 		if twinned && twin.key != o.Key && listed[twin.key] {
-			continue // see the shortcut above
+			if _, err := db.ExecContext(ctx, `INSERT OR REPLACE INTO skipped (key, etag, size, sha256) VALUES (?, ?, ?, ?)`, o.Key, o.ETag, o.Size, sha); err != nil {
+				return res, err
+			}
+			if !wasSkipped {
+				slog.WarnContext(ctx, "index: same content as another asset, skipped", "key", o.Key)
+			}
+			if known && cur.live { // the row described content this key no longer has: hide it, the twin keeps the content
+				if _, err := db.ExecContext(ctx, `UPDATE assets SET hidden = 1 WHERE id = ?`, cur.id); err != nil {
+					return res, err
+				}
+				if byHash[cur.sha].id == cur.id {
+					delete(byHash, cur.sha)
+				}
+			}
+			res.Duplicates++
+			continue
 		}
 		id := cur.id
 		switch {
 		case known:
-			if twinned && twin.id != cur.id {
-				continue // the new content equals another live asset, see the shortcut above
-			}
 			_, err = db.ExecContext(ctx, `UPDATE assets SET sha256 = ?, size = ?, etag = ?, hidden = 0, thumb_failed = 0 WHERE id = ?`, sha, o.Size, o.ETag, cur.id)
 			res.Changed++
 		case twinned:
@@ -100,10 +128,16 @@ func Index(ctx context.Context, store storage.Store, db *sql.DB) (Result, error)
 			res.Moved++
 		default:
 			var fid int64
+			var added bool
 			if fid, err = folderOf(ctx, db, folders, o.Key); err == nil {
-				err = insert(ctx, db, fid, o, sha)
+				added, err = insert(ctx, db, fid, o, sha)
 			}
-			res.Added++
+			if added {
+				res.Added++
+			}
+		}
+		if err == nil && wasSkipped {
+			_, err = db.ExecContext(ctx, `DELETE FROM skipped WHERE key = ?`, o.Key)
 		}
 		if err != nil {
 			return res, fmt.Errorf("record %s: %w", o.Key, err)
@@ -119,7 +153,40 @@ func Index(ctx context.Context, store storage.Store, db *sql.DB) (Result, error)
 			res.Hidden++
 		}
 	}
+	for k := range skipped {
+		if !listed[k] {
+			if _, err := db.ExecContext(ctx, `DELETE FROM skipped WHERE key = ?`, k); err != nil {
+				return res, err
+			}
+		}
+	}
 	return res, nil
+}
+
+// skip is what the index remembers of a duplicate it did not record as an asset.
+type skip struct {
+	etag string
+	size int64
+	sha  string
+}
+
+// loadSkipped reads the duplicates remembered from earlier runs, by key.
+func loadSkipped(ctx context.Context, db *sql.DB) (map[string]skip, error) {
+	rows, err := db.QueryContext(ctx, `SELECT key, etag, size, sha256 FROM skipped`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close() //nolint:errcheck // read-only
+	out := map[string]skip{}
+	for rows.Next() {
+		var k string
+		var s skip
+		if err := rows.Scan(&k, &s.etag, &s.size, &s.sha); err != nil {
+			return nil, err
+		}
+		out[k] = s
+	}
+	return out, rows.Err()
 }
 
 // load reads every asset into a map by key and a map by content of the live (not trashed) ones.
@@ -157,12 +224,17 @@ func hash(ctx context.Context, store storage.Store, key string) (string, error) 
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
-// insert records a new object. A content that was purged goes straight to the trash instead of the gallery.
-func insert(ctx context.Context, db *sql.DB, folderID int64, o storage.Object, sha string) error {
-	_, err := db.ExecContext(ctx, `INSERT INTO assets (folder_id, key, kind, sha256, size, etag, mime, deleted_at)
+// insert records a new object and reports whether it did: a row that a concurrent run just made (same key or
+// content) is left alone. A content that was purged goes straight to the trash instead of the gallery.
+func insert(ctx context.Context, db *sql.DB, folderID int64, o storage.Object, sha string) (bool, error) {
+	r, err := db.ExecContext(ctx, `INSERT OR IGNORE INTO assets (folder_id, key, kind, sha256, size, etag, mime, deleted_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, CASE WHEN EXISTS (SELECT 1 FROM purged WHERE sha256 = ?) THEN ? END)`,
 		folderID, o.Key, kindOf(o.Key), sha, o.Size, o.ETag, mime.TypeByExtension(path.Ext(o.Key)), sha, time.Now().UTC().Format("2006-01-02T15:04:05Z"))
-	return err
+	if err != nil {
+		return false, err
+	}
+	n, err := r.RowsAffected()
+	return n == 1, err
 }
 
 // kindOf classifies a key by its prefix and extension.
