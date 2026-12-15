@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 import { password } from "./global-setup";
 
@@ -106,4 +107,58 @@ test("/healthz answers ok", async ({ request }) => {
   const res = await request.get("/healthz");
   expect(res.status()).toBe(200);
   expect(await res.text()).toBe("ok");
+});
+
+// The bucket is the fake S3 (cmd/fakes3). Each viewport uses its own event name and its own bytes, so the two runs
+// do not find each other's files.
+test("sends two files (one already there), survives a reload in the middle of a big one and finishes it", async ({ page }, info) => {
+  const tag = info.project.name;
+  const photo = readFileSync("../internal/thumbs/testdata/photo.jpg");
+  const jpg = Buffer.concat([photo, Buffer.from(`\n${tag}`)]); // a JPEG that is unique to this viewport
+  const clip = Buffer.alloc(10 * 1024 * 1024 + 1, tag === "mobile" ? 7 : 9); // 2 parts of 10 MiB
+
+  await signIn(page);
+  const openSheet = async () => {
+    await page.getByRole("button", { name: "Enviar fotos" }).filter({ visible: true }).click();
+    return page.getByRole("dialog", { name: "Enviar fotos" });
+  };
+  let sheet = await openSheet();
+  await sheet.getByLabel("Evento").fill(`E2E ${tag}`);
+  await sheet.getByLabel("Local").fill("Quintal");
+
+  // the same bytes under two names: the first is sent, the second is "Já existe"
+  await sheet.getByLabel("Arquivos", { exact: true }).setInputFiles([
+    { name: "foto.jpg", mimeType: "image/jpeg", buffer: jpg },
+    { name: "copia.jpg", mimeType: "image/jpeg", buffer: jpg },
+  ]);
+  await sheet.getByRole("button", { name: "Enviar 2 arquivos" }).click();
+  const list = sheet.getByRole("list", { name: "Fila de envio" });
+  await expect(list.getByRole("listitem").filter({ hasText: "foto.jpg" }).getByText("Enviado")).toBeVisible();
+  await expect(list.getByRole("listitem").filter({ hasText: "copia.jpg" }).getByText("Já existe")).toBeVisible();
+  await sheet.getByRole("button", { name: "Fechar" }).click();
+  await expect(page.getByRole("link", { name: new RegExp(`E2E ${tag}`) })).toBeVisible(); // the gallery refreshed by itself
+
+  // a big file: part 1 goes through, part 2 never answers, and the page is reloaded
+  const parts: string[] = [];
+  page.on("request", (r) => r.method() === "PUT" && r.url().includes("partNumber") && parts.push(new URL(r.url()).searchParams.get("partNumber") ?? ""));
+  await page.route(/partNumber=2/, (route) => (route.request().method() === "OPTIONS" ? route.continue() : undefined)); // held on purpose
+  sheet = await openSheet();
+  await sheet.getByLabel("Arquivos", { exact: true }).setInputFiles({ name: "clipe.mov", mimeType: "video/quicktime", buffer: clip });
+  await sheet.getByRole("button", { name: "Enviar" }).click();
+  await expect.poll(() => parts).toContain("2"); // part 2 started, so part 1 was PUT too
+  await expect.poll(() => parts).toContain("1");
+  await page.waitForTimeout(500); // let part 1 finish
+  await page.reload();
+  await page.unroute(/partNumber=2/);
+  parts.length = 0;
+
+  sheet = await openSheet();
+  await expect(sheet.getByText("Envios em andamento")).toBeVisible();
+  const [chooser] = await Promise.all([page.waitForEvent("filechooser"), sheet.getByRole("button", { name: "Continuar clipe.mov" }).click()]);
+  await expect(sheet.getByLabel("Evento")).toHaveValue(`E2E ${tag}`); // the form came back from the unfinished upload's folder
+  await chooser.setFiles({ name: "clipe.mov", mimeType: "video/quicktime", buffer: clip });
+  await sheet.getByRole("button", { name: "Enviar" }).click();
+  await expect(sheet.getByRole("list", { name: "Fila de envio" }).getByText("Enviado")).toBeVisible();
+  expect(parts).toEqual(["2"]); // only the missing part was sent again
+  await expect(sheet.getByText("Envios em andamento")).toHaveCount(0);
 });

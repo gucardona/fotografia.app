@@ -42,6 +42,15 @@ dialog.sheet[open] { animation: rise 0.18s ease-out; }
 @media (prefers-reduced-motion: reduce) { .switch, .switch::after { transition: none; } }
 .actions { display: grid; gap: 10px; margin-top: 16px; }
 
+/* ---------- upload sheet ---------- */
+.up-list { list-style: none; margin: 16px 0 0; padding: 0; }
+.up-item { padding: 10px 0; border-top: 1px solid var(--line); }
+.up-name { font-weight: 500; overflow-wrap: anywhere; }
+.up-state { font-size: 14px; margin-top: 2px; }
+.up-item progress { width: 100%; height: 6px; margin-top: 6px; accent-color: var(--accent); }
+.up-actions { display: flex; gap: 16px; }
+.btn-text { min-height: 44px; padding: 0; border: 0; background: none; color: var(--accent); font-weight: 600; }
+
 /* ---------- sign in ---------- */
 .auth { min-height: 100vh; display: grid; place-items: center; padding: 24px 16px; }
 .auth form { width: 100%; max-width: 380px; display: grid; gap: 4px; }

@@ -58,3 +58,25 @@ export interface Album {
   count: number;
   cover_asset_id: number | null;
 }
+
+/** The answer of POST /api/uploads. "exists" and "trashed" carry the asset's id and nothing is sent. */
+export interface UploadStart {
+  status: "exists" | "trashed" | "upload";
+  id: number;
+  part_size?: number;
+  /** The parts still to send, each with a presigned URL (never log it). */
+  parts?: { n: number; url: string }[];
+  /** The parts the bucket already has when an open upload is resumed. */
+  done?: { n: number; etag: string }[];
+}
+
+/** An unfinished upload of GET /api/uploads, for resuming after a reload. */
+export interface OpenUpload {
+  id: number;
+  key: string;
+  name: string;
+  size: number;
+  sha256: string;
+  part_size: number;
+  created_at: string;
+}
