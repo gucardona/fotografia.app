@@ -11,17 +11,53 @@ import (
 	"fotografia/internal/api/auth"
 	"fotografia/internal/config"
 	"fotografia/internal/db"
+	"fotografia/internal/library"
+	"fotografia/internal/storage"
 )
 
 // maxPasswordInput caps what the command reads from stdin, far above any real password.
 const maxPasswordInput = 1024
 
-// runAdmin runs `fotografia admin <args>`. The only subcommand is set-password, which reads the password from stdin
-// (never from an argument or a flag, so it stays out of the shell history) and creates the admin or replaces its password.
+// runAdmin runs `fotografia admin <args>`: set-password or index.
 func runAdmin(ctx context.Context, args []string, stdin io.Reader, getenv func(string) string) error {
-	if len(args) != 1 || args[0] != "set-password" {
-		return errors.New("usage: fotografia admin set-password   (the password is read from stdin)")
+	switch {
+	case len(args) == 1 && args[0] == "set-password":
+		return setPassword(ctx, stdin, getenv)
+	case len(args) == 1 && args[0] == "index":
+		return runIndex(ctx, getenv)
 	}
+	return errors.New("usage: fotografia admin set-password   (the password is read from stdin)\n       fotografia admin index          (lists the bucket into the library)")
+}
+
+// runIndex lists the bucket into the library, like POST /api/index, and prints what changed.
+func runIndex(ctx context.Context, getenv func(string) string) error {
+	cfg, err := config.Load(getenv)
+	if err != nil {
+		return err
+	}
+	if cfg.B2.Bucket == "" {
+		return errors.New("the bucket is not configured: set the FOTOGRAFIA_B2_* variables")
+	}
+	store, err := storage.NewS3(cfg.B2)
+	if err != nil {
+		return err
+	}
+	d, err := db.Open(cfg.DBPath)
+	if err != nil {
+		return err
+	}
+	defer d.Close() //nolint:errcheck // closing at exit, nothing left to do on failure
+	res, err := library.Index(ctx, store, d)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("added %d, changed %d, hidden %d, moved %d\n", res.Added, res.Changed, res.Hidden, res.Moved)
+	return nil
+}
+
+// setPassword reads the password from stdin (never from an argument or a flag, so it stays out of the shell history)
+// and creates the admin or replaces its password.
+func setPassword(ctx context.Context, stdin io.Reader, getenv func(string) string) error {
 	if f, ok := stdin.(*os.File); ok {
 		if st, err := f.Stat(); err == nil && st.Mode()&os.ModeCharDevice != 0 {
 			return errors.New("stdin is a terminal, which would echo the password; pipe it instead, e.g.\n" +

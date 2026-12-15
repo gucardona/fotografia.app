@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"fotografia/internal/db"
+	"fotografia/internal/storage/fakes3"
 )
 
 // runCmd runs `fotografia admin <args>` with stdin against a fresh database and returns the error and the database path.
@@ -87,5 +88,34 @@ func TestSetPasswordRefusesATerminalAndTooLongInput(t *testing.T) {
 	}
 	if n := userCount(t, path); n != 0 {
 		t.Fatalf("%d users, want 0", n)
+	}
+}
+
+func TestIndexListsTheBucketIntoTheDatabase(t *testing.T) {
+	fake := fakes3.New(t, "b")
+	fake.Put("2026/2026-12_Evento/a.jpg", []byte("a"))
+	path := filepath.Join(t.TempDir(), "f.db")
+	env := map[string]string{
+		"FOTOGRAFIA_DB_PATH": path, "FOTOGRAFIA_B2_ENDPOINT": fake.URL, "FOTOGRAFIA_B2_BUCKET": "b",
+		"FOTOGRAFIA_B2_KEY_ID": "id", "FOTOGRAFIA_B2_APP_KEY": "k",
+	}
+	if err := runAdmin(context.Background(), []string{"index"}, strings.NewReader(""), func(k string) string { return env[k] }); err != nil {
+		t.Fatal(err)
+	}
+	d, err := db.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close() //nolint:errcheck // test cleanup
+	var n int
+	if err := d.QueryRow(`SELECT COUNT(*) FROM assets`).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("%d assets, %v", n, err)
+	}
+}
+
+func TestIndexWithoutABucketFailsClearly(t *testing.T) {
+	err := runCmd(t, filepath.Join(t.TempDir(), "f.db"), "", "index")
+	if err == nil || !strings.Contains(err.Error(), "not configured") {
+		t.Fatalf("err = %v", err)
 	}
 }
