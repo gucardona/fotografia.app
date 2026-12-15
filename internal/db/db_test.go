@@ -118,11 +118,11 @@ func TestOpenCreatesTheBaseline(t *testing.T) {
 		}
 		tables = append(tables, n)
 	}
-	if got := strings.Join(tables, ","); got != "album_assets,albums,assets,folders,purged,sessions,skipped,uploads,users" {
-		t.Errorf("tables = %s, want album_assets,albums,assets,folders,purged,sessions,skipped,uploads,users", got)
+	if got := strings.Join(tables, ","); got != "album_assets,albums,assets,folders,move_jobs,purged,sessions,skipped,uploads,users" {
+		t.Errorf("tables = %s, want album_assets,albums,assets,folders,move_jobs,purged,sessions,skipped,uploads,users", got)
 	}
-	if v := count(t, d, `PRAGMA user_version`); v != 4 || v != latestVersion() {
-		t.Errorf("user_version = %d, want 4 (the baseline plus the library, albums and uploads migrations)", v)
+	if v := count(t, d, `PRAGMA user_version`); v != 5 || v != latestVersion() {
+		t.Errorf("user_version = %d, want 5 (the baseline plus the library, albums, uploads and move_jobs migrations)", v)
 	}
 }
 
@@ -145,7 +145,7 @@ func TestOpenIsIdempotent(t *testing.T) {
 }
 
 func TestOpenRefusesUnknownVersions(t *testing.T) {
-	for _, v := range []int{5, 7} { // newer than this binary knows
+	for _, v := range []int{6, 8} { // newer than this binary knows
 		path := filepath.Join(testutil.TempDir(t), "t.db")
 		raw, err := sql.Open("sqlite", path)
 		if err != nil {
@@ -289,5 +289,24 @@ func TestUploadsMigrationRollback(t *testing.T) {
 	}
 	if count(t, d, `PRAGMA user_version`) != 3 || count(t, d, `SELECT COUNT(*) FROM albums`) != 0 {
 		t.Error("the rollback should leave version 3 and the albums table")
+	}
+}
+
+// Only one move job can be unfinished, and the rollback the 0005 header documents leaves the version 4 tables.
+func TestMoveJobsMigrationRollback(t *testing.T) {
+	d := openTemp(t)
+	mustExec(t, d, `INSERT INTO folders (id, name, path) VALUES (1, 'a', 'a')`)
+	mustExec(t, d, `INSERT INTO move_jobs (folder_id, new_path, created_at) VALUES (1, 'b', 't')`)
+	if _, err := d.Exec(`INSERT INTO move_jobs (folder_id, new_path, status, created_at) VALUES (1, 'c', 'running', 't')`); err == nil {
+		t.Error("two unfinished move jobs were accepted")
+	}
+	mustExec(t, d, `UPDATE move_jobs SET status = 'done'`)
+	mustExec(t, d, `INSERT INTO move_jobs (folder_id, new_path, created_at) VALUES (1, 'c', 't')`)
+	mustExec(t, d, `DROP TABLE move_jobs; PRAGMA user_version = 4;`)
+	if n := count(t, d, `SELECT COUNT(*) FROM sqlite_master WHERE name LIKE 'move_jobs%'`); n != 0 {
+		t.Errorf("%d move_jobs objects left after the rollback", n)
+	}
+	if count(t, d, `PRAGMA user_version`) != 4 || count(t, d, `SELECT COUNT(*) FROM uploads`) != 0 {
+		t.Error("the rollback should leave version 4 and the uploads table")
 	}
 }

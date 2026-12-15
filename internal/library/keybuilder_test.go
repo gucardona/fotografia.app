@@ -63,3 +63,25 @@ func TestBuildKey(t *testing.T) {
 		}
 	}
 }
+
+func TestValidFolder(t *testing.T) {
+	for p, want := range map[string]bool{
+		"2026/2026-09_Serra":                           true,
+		"2026/2026-09_Serra/2026-09-06_Rio":            true,
+		"2026/2026-09_Serra/2026-09-xx_Rio/02-Exports": true,
+		"2026/2026-09_Serra/01-Originals":              true,
+		"2026":                                         false, // a year is not movable
+		"":                                             false,
+		"2026/2026-09_Serra Catarinense":               false, // not sanitized
+		"2026/2026-09_Serra/../2026-09_X":              false,
+		"2026/2026-09_Serra/2026-09-06_Rio/Outra":      false, // not one of the two sub folders
+		"2026/2026-09_Serra/2026-13-06_Rio":            false,
+		"2025/2026-09_Serra":                           false, // the year must match the event
+		"_presets":                                     false,
+		"2026/2026-09_Serra/":                          false,
+	} {
+		if got := ValidFolder(p); got != want {
+			t.Errorf("ValidFolder(%q) = %v, want %v", p, got, want)
+		}
+	}
+}

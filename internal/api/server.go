@@ -14,6 +14,7 @@ import (
 	"fotografia/internal/api/httpx"
 	"fotografia/internal/config"
 	"fotografia/internal/events"
+	"fotografia/internal/jobs"
 	"fotografia/internal/storage"
 	"fotografia/internal/thumbs"
 )
@@ -39,6 +40,9 @@ func New(db *sql.DB, cfg config.Config, bus *events.Bus, log *slog.Logger) *Serv
 			log.Error("storage: thumbnails will only serve what is on disk", "err", err)
 			svc.Store = nil
 		}
+	}
+	if err := jobs.FailInterrupted(context.Background(), db); err != nil { // a move the last run did not finish
+		log.Error("mark interrupted moves", "err", err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Server{Env: env, auth: auth.New(env, httpx.NewRateLimiter(10, 15*time.Minute)), thumbs: svc, ctx: ctx, cancel: cancel}
@@ -80,6 +84,7 @@ func (s *Server) Routes(spa fs.FS) http.Handler {
 	mux.Handle("POST /api/uploads/{id}/complete", admin(s.completeUpload))
 	mux.Handle("DELETE /api/uploads/{id}", admin(s.abortUpload))
 	s.albumRoutes(mux, admin)
+	s.trashRoutes(mux, admin)
 
 	mux.HandleFunc("GET /healthz", s.healthz)
 	mux.Handle("/api/", public(func(http.ResponseWriter, *http.Request) error { return httpx.ErrNotFound }))

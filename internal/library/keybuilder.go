@@ -1,6 +1,8 @@
 package library
 
 import (
+	"context"
+	"database/sql"
 	"path"
 	"regexp"
 	"strings"
@@ -96,3 +98,25 @@ func cleanName(filename string) string {
 
 // validDay reports whether s is a real calendar date.
 func validDay(s string) bool { _, err := time.Parse("2006-01-02", s); return err == nil }
+
+// ValidFolder reports whether p is a folder prefix exactly as BuildKey would write it: the layout of the bucket,
+// every name already sanitized, no ".." or spaces. Folder moves are held to it so a rename cannot leave the layout.
+func ValidFolder(p string) bool {
+	const probe = "/x.jpg"
+	pr, ok := ParseKey(p + probe)
+	if !ok || pr.Preset {
+		return false
+	}
+	parts := strings.Split(p, "/")
+	day := ""
+	if pr.Day != "" {
+		day = parts[2][:10] // "YYYY-MM-DD_Place" or "YYYY-MM-xx_Place"
+	}
+	k, err := BuildKey(pr.Year, parts[1], day, pr.Place, pr.Sub, "x.jpg")
+	return err == nil && k == p+probe
+}
+
+// EnsureFolder makes the folder row for prefix p and its parents when missing, and returns its id.
+func EnsureFolder(ctx context.Context, db *sql.DB, p string) (int64, error) {
+	return ensureFolder(ctx, db, map[string]int64{}, p)
+}
