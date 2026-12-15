@@ -34,9 +34,15 @@ install -d /etc/fotografia
 FOTOGRAFIA_ADDR=127.0.0.1:8003
 FOTOGRAFIA_DB_PATH=/var/lib/fotografia/production/fotografia.db
 FOTOGRAFIA_BACKUP_DIR=/var/lib/fotografia/production/backups
+FOTOGRAFIA_B2_ENDPOINT=https://s3.us-east-005.backblazeb2.com
+FOTOGRAFIA_B2_BUCKET=<bucket>
+FOTOGRAFIA_B2_KEY_ID=<application key id, restricted to this bucket>
+FOTOGRAFIA_B2_APP_KEY=<application key>
 ```
 
-`FOTOGRAFIA_COOKIE_SECURE` stays at the default (`true`), so access must be over HTTPS (step 4). Later tasks add the B2 key and bucket here; the file holds secrets, so make it readable by root only (systemd reads it as root before starting the app as the `fotografia` user):
+The four `FOTOGRAFIA_B2_*` variables go together (all or none). Without them the app runs but `POST /api/index` answers 503. Index the bucket with the button in Ajustes (later) or `fotografia admin index`, run as the service user with the same variables.
+
+`FOTOGRAFIA_COOKIE_SECURE` stays at the default (`true`), so access must be over HTTPS (step 4). The file holds secrets (the B2 key), so make it readable by root only (systemd reads it as root before starting the app as the `fotografia` user):
 
 ```bash
 chown root:root /etc/fotografia/production.env
