@@ -37,6 +37,7 @@ func (s *Server) Routes(spa fs.FS) http.Handler {
 	// auth.TestRoutesNeedTheSessionExceptLogin.
 	s.auth.Routes(mux, public, admin)
 	mux.Handle("GET /api/events", admin(s.events))
+	mux.Handle("POST /api/index", admin(s.index))
 
 	mux.HandleFunc("GET /healthz", s.healthz)
 	mux.Handle("/api/", public(func(http.ResponseWriter, *http.Request) error { return httpx.ErrNotFound }))

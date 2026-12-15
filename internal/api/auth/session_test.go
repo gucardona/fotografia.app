@@ -148,7 +148,7 @@ func TestRoutesNeedTheSessionExceptLogin(t *testing.T) {
 	app := apitest.New(t)
 	app.AddAdmin()
 	anon := app.Anon()
-	for _, r := range [][2]string{{"GET", "/api/me"}, {"DELETE", "/api/session"}, {"GET", "/api/events"}} {
+	for _, r := range [][2]string{{"GET", "/api/me"}, {"DELETE", "/api/session"}, {"GET", "/api/events"}, {"POST", "/api/index"}} {
 		if got := anon.Status(r[0], r[1], nil); got != 401 {
 			t.Errorf("%s %s without a session: status %d, want 401", r[0], r[1], got)
 		}

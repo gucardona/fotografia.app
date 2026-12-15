@@ -16,11 +16,10 @@ import (
 
 // S3Config is the bucket's address and the application key. The key is a secret: never log or print a S3Config.
 type S3Config struct {
-	Endpoint  string // https://s3.<region>.backblazeb2.com
-	Bucket    string
-	KeyID     string
-	AppKey    string
-	PathStyle bool // bucket in the path instead of the host; only the tests' fake server needs it
+	Endpoint string // https://s3.<region>.backblazeb2.com
+	Bucket   string
+	KeyID    string
+	AppKey   string
 }
 
 // S3Store is a Store over an S3-compatible bucket.
@@ -45,7 +44,6 @@ func NewS3(cfg S3Config) (*S3Store, error) {
 	c := s3.New(s3.Options{
 		Region:       region,
 		BaseEndpoint: aws.String(cfg.Endpoint),
-		UsePathStyle: cfg.PathStyle,
 		Credentials:  credentials.NewStaticCredentialsProvider(cfg.KeyID, cfg.AppKey, ""),
 		// B2 does not take the SDK's default checksum trailers; send them only where the API requires.
 		RequestChecksumCalculation: aws.RequestChecksumCalculationWhenRequired,

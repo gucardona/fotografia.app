@@ -170,7 +170,7 @@ func (s *Server) list(w http.ResponseWriter, prefix, token string) {
 func (s *Server) listUploads(w http.ResponseWriter) {
 	type item struct {
 		Key       string
-		UploadId  string
+		UploadID  string `xml:"UploadId"`
 		Initiated string
 	}
 	out := struct {
@@ -200,5 +200,5 @@ func (s *Server) complete(w http.ResponseWriter, r *http.Request, key, id string
 	}
 	s.objects[key] = data
 	delete(s.uploads, id)
-	_, _ = fmt.Fprintf(w, `<CompleteMultipartUploadResult><Key>%s</Key></CompleteMultipartUploadResult>`, key)
+	_, _ = fmt.Fprint(w, `<CompleteMultipartUploadResult></CompleteMultipartUploadResult>`)
 }

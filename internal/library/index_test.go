@@ -32,7 +32,7 @@ func (c *countingStore) Get(ctx context.Context, key string) (io.ReadCloser, err
 func setup(t *testing.T) (*fakes3.Server, *countingStore, *sql.DB) {
 	t.Helper()
 	fake := fakes3.New(t, "b")
-	st, err := storage.NewS3(storage.S3Config{Endpoint: fake.URL, Bucket: "b", KeyID: "id", AppKey: "k", PathStyle: true})
+	st, err := storage.NewS3(storage.S3Config{Endpoint: fake.URL, Bucket: "b", KeyID: "id", AppKey: "k"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,8 +130,7 @@ func TestIndexCountsTheSameContentAtANewKeyAsMoved(t *testing.T) {
 	fake, st, d := setup(t)
 	fake.Put(_day+"a.ARW", []byte("same"))
 	run(t, st, d)
-	var id string
-	id = one(t, d, `SELECT id FROM assets`)
+	id := one(t, d, `SELECT id FROM assets`)
 
 	fake.Delete(_day + "a.ARW")
 	fake.Put("2026/2026-09_Serra/2026-09-xx_Criciuma/01-Originals/a.ARW", []byte("same"))

@@ -19,7 +19,7 @@ const _bucket = "gustavo-fotos"
 func newStore(t *testing.T) (*storage.S3Store, *fakes3.Server) {
 	t.Helper()
 	fake := fakes3.New(t, _bucket)
-	st, err := storage.NewS3(storage.S3Config{Endpoint: fake.URL, Bucket: _bucket, KeyID: "id", AppKey: "secret", PathStyle: true})
+	st, err := storage.NewS3(storage.S3Config{Endpoint: fake.URL, Bucket: _bucket, KeyID: "id", AppKey: "secret"})
 	if err != nil {
 		t.Fatal(err)
 	}
