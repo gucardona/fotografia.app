@@ -1,0 +1,138 @@
+package storage_test
+
+import (
+	"context"
+	"errors"
+	"io"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	"fotografia/internal/storage"
+	"fotografia/internal/storage/fakes3"
+)
+
+const _bucket = "gustavo-fotos"
+
+// newStore returns an S3Store talking to a fake bucket.
+func newStore(t *testing.T) (*storage.S3Store, *fakes3.Server) {
+	t.Helper()
+	fake := fakes3.New(t, _bucket)
+	st, err := storage.NewS3(storage.S3Config{Endpoint: fake.URL, Bucket: _bucket, KeyID: "id", AppKey: "secret"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return st, fake
+}
+
+func TestListGetCopyDelete(t *testing.T) {
+	st, fake := newStore(t)
+	ctx := context.Background()
+	fake.Put("2026/a b.jpg", []byte("one"))
+	fake.Put("2026/c.jpg", []byte("two"))
+	fake.Put("other/d.jpg", []byte("three"))
+
+	var got []string
+	if err := st.List(ctx, "2026/", func(o storage.Object) error {
+		got = append(got, o.Key)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(got, ",") != "2026/a b.jpg,2026/c.jpg" {
+		t.Fatalf("listed %v", got)
+	}
+
+	rc, err := st.Get(ctx, "2026/a b.jpg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := io.ReadAll(rc)
+	_ = rc.Close()
+	if string(b) != "one" {
+		t.Fatalf("got %q", b)
+	}
+
+	if err := st.Copy(ctx, "2026/a b.jpg", "moved/é.jpg"); err != nil {
+		t.Fatal(err)
+	}
+	if b, ok := fake.Data("moved/é.jpg"); !ok || string(b) != "one" {
+		t.Fatalf("copy: %q, %v", b, ok)
+	}
+	if err := st.Delete(ctx, "2026/a b.jpg"); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := fake.Data("2026/a b.jpg"); ok {
+		t.Fatal("object still there after Delete")
+	}
+	if _, err := st.Get(ctx, "nope"); err == nil {
+		t.Fatal("Get of a missing key succeeded")
+	}
+	stop := errors.New("stop")
+	if err := st.List(ctx, "", func(storage.Object) error { return stop }); !errors.Is(err, stop) {
+		t.Fatalf("List did not stop on the callback's error: %v", err)
+	}
+}
+
+func TestMultipartFlowAndPresignedURLs(t *testing.T) {
+	st, fake := newStore(t)
+	ctx := context.Background()
+	id, err := st.CreateMultipart(ctx, "2026/big.mp4")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if un, err := st.ListUnfinished(ctx); err != nil || len(un) != 1 || un[0].Key != "2026/big.mp4" || un[0].UploadID != id {
+		t.Fatalf("unfinished = %+v, %v", un, err)
+	}
+	var parts []storage.Part
+	for n, body := range []string{"aaa", "bbb"} {
+		u, err := st.PresignPart(ctx, "2026/big.mp4", id, n+1, time.Minute)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req, _ := http.NewRequestWithContext(ctx, http.MethodPut, u, strings.NewReader(body))
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = res.Body.Close()
+		parts = append(parts, storage.Part{Number: n + 1, ETag: res.Header.Get("ETag")})
+	}
+	if err := st.CompleteMultipart(ctx, "2026/big.mp4", id, parts); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := fake.Data("2026/big.mp4"); string(b) != "aaabbb" {
+		t.Fatalf("assembled %q", b)
+	}
+
+	id2, _ := st.CreateMultipart(ctx, "2026/x.mp4")
+	if err := st.AbortMultipart(ctx, "2026/x.mp4", id2); err != nil {
+		t.Fatal(err)
+	}
+	if un, _ := st.ListUnfinished(ctx); len(un) != 0 {
+		t.Fatalf("unfinished after abort and complete: %+v", un)
+	}
+
+	u, err := st.PresignGet(ctx, "2026/big.mp4", time.Minute, "Foto Ç.mp4")
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := http.Get(u) //nolint:gosec,noctx // URL of the local fake server
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close() //nolint:errcheck // test
+	if b, _ := io.ReadAll(res.Body); string(b) != "aaabbb" {
+		t.Fatalf("presigned GET returned %q", b)
+	}
+	if !strings.Contains(u, "X-Amz-Signature") || !strings.Contains(u, "attachment") {
+		t.Fatalf("URL is not signed or lacks the filename: %s", u)
+	}
+}
+
+func TestNewS3RejectsABadEndpoint(t *testing.T) {
+	if _, err := storage.NewS3(storage.S3Config{Endpoint: "not a url"}); err == nil {
+		t.Fatal("want an error")
+	}
+}
