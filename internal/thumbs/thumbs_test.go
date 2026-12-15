@@ -1,0 +1,193 @@
+package thumbs_test
+
+import (
+	"bytes"
+	"context"
+	"database/sql"
+	"image"
+	_ "image/jpeg" // registers the decoder for image.DecodeConfig
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"fotografia/internal/db"
+	"fotografia/internal/library"
+	"fotografia/internal/storage"
+	"fotografia/internal/storage/fakes3"
+	"fotografia/internal/testutil"
+	"fotografia/internal/thumbs"
+)
+
+// fixture reads a file of testdata.
+func fixture(t *testing.T, name string) []byte {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join("testdata", name)) //nolint:gosec // fixed fixture names
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+// size returns the dimensions of a JPEG.
+func size(t *testing.T, b []byte) (w, h int) {
+	t.Helper()
+	cfg, format, err := image.DecodeConfig(bytes.NewReader(b))
+	if err != nil || format != "jpeg" {
+		t.Fatalf("not a JPEG: %v (%s)", err, format)
+	}
+	return cfg.Width, cfg.Height
+}
+
+func TestGenerateJPEGReturnsBothSizesTakenAtAndEXIF(t *testing.T) {
+	res, err := thumbs.Generate(context.Background(), bytes.NewReader(fixture(t, "photo.jpg")), "image/jpeg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w, h := size(t, res.Small); w != 480 || h != 360 {
+		t.Errorf("small is %dx%d, want 480x360", w, h)
+	}
+	if w, h := size(t, res.Large); w != 640 || h != 480 {
+		t.Errorf("large is %dx%d, want 640x480 (never upscaled)", w, h)
+	}
+	if res.Width != 640 || res.Height != 480 {
+		t.Errorf("size %dx%d, want 640x480", res.Width, res.Height)
+	}
+	if want := time.Date(2024, 5, 17, 14, 30, 5, 0, time.UTC); !res.TakenAt.Equal(want) {
+		t.Errorf("TakenAt = %v, want %v", res.TakenAt, want)
+	}
+	for k, want := range map[string]string{"Make": "TestCam", "Model": "TC-1", "ISO": "400", "FNumber": "2.8", "ExposureTime": "1/250", "GPSLatitude": "-23.5", "GPSLongitude": "-46.6"} {
+		if res.EXIF[k] != want {
+			t.Errorf("EXIF[%s] = %q, want %q", k, res.EXIF[k], want)
+		}
+	}
+	if _, ok := res.EXIF["SourceFile"]; ok {
+		t.Error("EXIF holds a tag outside the allow-list")
+	}
+}
+
+func TestGenerateARWUsesTheEmbeddedPreview(t *testing.T) {
+	res, err := thumbs.Generate(context.Background(), bytes.NewReader(fixture(t, "sample.arw")), "image/x-sony-arw")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// the raw image is 4x4; the preview is 320x240
+	if w, h := size(t, res.Large); w != 320 || h != 240 {
+		t.Errorf("large is %dx%d, want the 320x240 preview", w, h)
+	}
+	if res.TakenAt.Year() != 2023 || res.EXIF["Make"] != "SONY" {
+		t.Errorf("TakenAt %v, EXIF %v", res.TakenAt, res.EXIF)
+	}
+}
+
+func TestGenerateVideoReturnsAFrame(t *testing.T) {
+	// the second clip is DNxHR, a codec browsers cannot play, and shorter than the 1 s the frame is taken at
+	for _, tc := range []struct{ file, mime string }{{"clip.mp4", "video/mp4"}, {"short-dnxhr.mov", "video/quicktime"}} {
+		res, err := thumbs.Generate(context.Background(), bytes.NewReader(fixture(t, tc.file)), tc.mime)
+		if err != nil {
+			t.Fatalf("%s: %v", tc.file, err)
+		}
+		if w, h := size(t, res.Small); w == 0 || h == 0 || res.Width == 0 {
+			t.Errorf("%s: empty frame", tc.file)
+		}
+	}
+}
+
+func TestGenerateCorruptFilesFailWithoutPanicking(t *testing.T) {
+	for _, mime := range []string{"image/jpeg", "image/x-sony-arw", "video/mp4"} {
+		if _, err := thumbs.Generate(context.Background(), bytes.NewReader([]byte("not a real file")), mime); err == nil {
+			t.Errorf("%s: want an error", mime)
+		}
+	}
+}
+
+func TestGenerateStopsWhenTheContextIsCancelled(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := thumbs.Generate(ctx, bytes.NewReader(fixture(t, "clip.mp4")), "video/mp4"); err == nil {
+		t.Fatal("want an error")
+	}
+}
+
+// service returns a Service over a fake bucket that holds the files, already indexed.
+func service(t *testing.T, files map[string][]byte) (*thumbs.Service, *sql.DB) {
+	t.Helper()
+	fake := fakes3.New(t, "b")
+	for k, v := range files {
+		fake.Put(k, v)
+	}
+	st, err := storage.NewS3(storage.S3Config{Endpoint: fake.URL, Bucket: "b", KeyID: "id", AppKey: "k"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := db.Open(filepath.Join(testutil.TempDir(t), "t.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = d.Close() })
+	if _, err := library.Index(context.Background(), st, d); err != nil {
+		t.Fatal(err)
+	}
+	return &thumbs.Service{Store: st, DB: d, Dir: testutil.TempDir(t)}, d
+}
+
+func TestRunGeneratesThumbsMarksFailuresAndDoesNotRetryThem(t *testing.T) {
+	const day = "2026/2026-12_Evento/"
+	s, d := service(t, map[string][]byte{
+		day + "a.jpg": fixture(t, "photo.jpg"), day + "b.ARW": fixture(t, "sample.arw"), day + "c.mp4": fixture(t, "clip.mp4"),
+		day + "-bad.jpg": []byte("corrupt"), // a name that starts with "-" is never part of a command line
+	})
+	if n := s.Run(context.Background()); n != 4 {
+		t.Fatalf("Run handled %d assets, want 4", n)
+	}
+	var ok, failed int
+	row := d.QueryRow(`SELECT COUNT(*) FILTER (WHERE width > 0 AND thumb_failed = 0), COUNT(*) FILTER (WHERE thumb_failed = 1) FROM assets`)
+	if err := row.Scan(&ok, &failed); err != nil || ok != 3 || failed != 1 {
+		t.Fatalf("ok %d, failed %d, err %v; want 3 and 1", ok, failed, err)
+	}
+	var taken, exif, mime string
+	if err := d.QueryRow(`SELECT taken_at, exif_json, mime FROM assets WHERE key LIKE '%a.jpg'`).Scan(&taken, &exif, &mime); err != nil {
+		t.Fatal(err)
+	}
+	if taken != "2024-05-17T14:30:05Z" || !bytes.Contains([]byte(exif), []byte(`"Make":"TestCam"`)) || mime != "image/jpeg" {
+		t.Errorf("taken_at %q, exif_json %q, mime %q", taken, exif, mime)
+	}
+	if n := s.Run(context.Background()); n != 0 {
+		t.Errorf("second Run handled %d assets, want 0 (done or failed)", n)
+	}
+}
+
+func TestEnsureRegeneratesAMissingFile(t *testing.T) {
+	s, d := service(t, map[string][]byte{"2026/2026-12_Evento/a.jpg": fixture(t, "photo.jpg")})
+	s.Run(context.Background())
+	var id int64
+	if err := d.QueryRow(`SELECT id FROM assets`).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	p, err := s.Ensure(context.Background(), id, "small")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(p); err != nil {
+		t.Fatal(err)
+	}
+	if p2, err := s.Ensure(context.Background(), id, "small"); err != nil || p2 != p {
+		t.Fatalf("Ensure = %q, %v; want %q again", p2, err, p)
+	}
+	if b, err := os.ReadFile(p); err != nil { //nolint:gosec // a path Ensure returned
+		t.Fatal(err)
+	} else if w, _ := size(t, b); w != 480 {
+		t.Errorf("regenerated width %d", w)
+	}
+}
+
+func TestGenerateAppliesTheEXIFOrientation(t *testing.T) {
+	// portrait.jpg is stored 160x120 with Orientation 6 (rotate 90 clockwise), so it shows as 120x160
+	res, err := thumbs.Generate(context.Background(), bytes.NewReader(fixture(t, "portrait.jpg")), "image/jpeg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w, h := size(t, res.Large); w != 120 || h != 160 {
+		t.Errorf("large is %dx%d, want 120x160", w, h)
+	}
+}
