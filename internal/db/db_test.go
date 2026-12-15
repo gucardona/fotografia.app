@@ -118,11 +118,11 @@ func TestOpenCreatesTheBaseline(t *testing.T) {
 		}
 		tables = append(tables, n)
 	}
-	if got := strings.Join(tables, ","); got != "assets,folders,purged,sessions,skipped,users" {
-		t.Errorf("tables = %s, want assets,folders,purged,sessions,skipped,users", got)
+	if got := strings.Join(tables, ","); got != "album_assets,albums,assets,folders,purged,sessions,skipped,users" {
+		t.Errorf("tables = %s, want album_assets,albums,assets,folders,purged,sessions,skipped,users", got)
 	}
-	if v := count(t, d, `PRAGMA user_version`); v != 2 || v != latestVersion() {
-		t.Errorf("user_version = %d, want 2 (the baseline plus the library migration)", v)
+	if v := count(t, d, `PRAGMA user_version`); v != 3 || v != latestVersion() {
+		t.Errorf("user_version = %d, want 3 (the baseline plus the library and albums migrations)", v)
 	}
 }
 
@@ -145,7 +145,7 @@ func TestOpenIsIdempotent(t *testing.T) {
 }
 
 func TestOpenRefusesUnknownVersions(t *testing.T) {
-	for _, v := range []int{3, 7} { // newer than this binary knows
+	for _, v := range []int{4, 7} { // newer than this binary knows
 		path := filepath.Join(testutil.TempDir(t), "t.db")
 		raw, err := sql.Open("sqlite", path)
 		if err != nil {
@@ -252,5 +252,21 @@ func TestLibraryMigrationKeepsDataAndLimitsLiveHashes(t *testing.T) {
 	}
 	if err := ins("c", "2026-01-01T00:00:00Z"); err != nil {
 		t.Errorf("a trashed twin should be allowed: %v", err)
+	}
+}
+
+// The rollback the 0003 header documents works on a migrated database and leaves the version 2 tables.
+func TestAlbumsMigrationRollback(t *testing.T) {
+	d := openTemp(t)
+	mustExec(t, d, `INSERT INTO albums (id, name) VALUES (1, 'A')`)
+	if n := count(t, d, `SELECT COUNT(*) FROM pragma_table_info('albums') WHERE name = 'cover_asset_id'`); n != 0 {
+		t.Error("an album's cover is its first live photo, not a column")
+	}
+	mustExec(t, d, `DROP TABLE album_assets; DROP TABLE albums; PRAGMA user_version = 2;`)
+	if n := count(t, d, `SELECT COUNT(*) FROM sqlite_master WHERE name LIKE 'album%'`); n != 0 {
+		t.Errorf("%d album objects left after the rollback", n)
+	}
+	if n := count(t, d, `SELECT COUNT(*) FROM assets`); n != 0 || count(t, d, `PRAGMA user_version`) != 2 {
+		t.Error("the rollback should leave the library tables and version 2")
 	}
 }

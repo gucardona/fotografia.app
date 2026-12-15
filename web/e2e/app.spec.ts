@@ -22,9 +22,8 @@ test("a wrong password shows the message and stays on the login", async ({ page 
   await expect(page).toHaveURL(/\/login$/);
 });
 
-test("signs in to an empty Galeria with the four destinations, and signs out through Ajustes", async ({ page }) => {
+test("signs in to the Galeria with the four destinations, and signs out through Ajustes", async ({ page }) => {
   await signIn(page);
-  await expect(page.getByText("Nenhuma foto ainda.")).toBeVisible();
   for (const name of ["Galeria", "Álbuns", "Links", "Lixeira"]) {
     await expect(page.getByRole("navigation", { name: "Navegação" }).filter({ visible: true }).getByRole("link", { name })).toBeVisible();
   }
@@ -45,6 +44,62 @@ test("moves between the destinations", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Álbuns" })).toBeVisible();
   await nav.getByRole("link", { name: "Galeria" }).click();
   await expect(page.getByRole("heading", { name: "Galeria" })).toBeVisible();
+});
+
+test("opens a folder and a photo, favorites it and puts it in a new album", async ({ page }) => {
+  await signIn(page);
+  await page.getByRole("link", { name: /Serra Catarinense/ }).click();
+  await expect(page.getByRole("heading", { name: "Serra Catarinense" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "6 de setembro de 2026" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "7 de setembro de 2026" })).toBeVisible();
+  await expect(page.getByRole("img", { name: "rio-01.jpg" })).toHaveJSProperty("naturalWidth", 640); // the thumbnail loaded
+
+  await page.getByRole("button", { name: "Abrir rio-02.jpg" }).click();
+  const viewer = page.getByRole("dialog", { name: "rio-02.jpg" });
+  await expect(viewer.getByText("ISO 400")).toBeVisible();
+  await expect(viewer.getByText("1/250 s")).toBeVisible();
+  await viewer.getByRole("button", { name: "Próxima foto" }).click();
+  await expect(page.getByRole("dialog", { name: "criciuma-01.jpg" })).toBeVisible();
+  await page.keyboard.press("ArrowLeft");
+  await expect(page.getByRole("dialog", { name: "rio-02.jpg" })).toBeVisible();
+
+  await viewer.getByRole("button", { name: "Favorita" }).click();
+  await expect(viewer.getByRole("button", { name: "Favorita", pressed: true })).toBeVisible();
+
+  await viewer.getByRole("button", { name: "Adicionar a um álbum" }).click();
+  await expect(page.getByText("Você ainda não tem álbuns")).toBeVisible();
+  await page.getByRole("dialog", { name: "Adicionar a um álbum" }).getByRole("button", { name: "Fechar" }).click();
+  await page.keyboard.press("Escape"); // closes the viewer; the focus goes back to the photo it came from
+  await expect(page.getByRole("button", { name: "Abrir rio-02.jpg" })).toBeFocused();
+
+  const nav = page.getByRole("navigation", { name: "Navegação" }).filter({ visible: true });
+  await nav.getByRole("link", { name: "Álbuns" }).click();
+  await page.getByRole("button", { name: "Novo álbum" }).click();
+  await page.getByLabel("Nome do álbum").fill("Serra");
+  await page.getByRole("button", { name: "Criar" }).click();
+  await page.getByRole("link", { name: /Serra/ }).waitFor();
+
+  await nav.getByRole("link", { name: "Galeria" }).click();
+  await page.getByRole("link", { name: /Serra Catarinense/ }).click();
+  await page.getByRole("button", { name: "Abrir rio-02.jpg" }).click();
+  await page.getByRole("button", { name: "Adicionar a um álbum" }).click();
+  await page.getByRole("dialog", { name: "Adicionar a um álbum" }).getByRole("button", { name: /Serra/ }).click();
+  await expect(page.getByText("Foto adicionada a Serra")).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  await nav.getByRole("link", { name: "Álbuns" }).click();
+  await page.getByRole("link", { name: /Serra/ }).click();
+  await expect(page.getByRole("heading", { name: "Serra", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Abrir rio-02.jpg" }).click();
+  const again = page.getByRole("dialog", { name: "rio-02.jpg" });
+  await expect(again.getByRole("button", { name: "Favorita", pressed: true })).toBeVisible(); // it stuck
+  await again.getByRole("button", { name: "Favorita" }).click(); // undo, so the other viewport starts clean
+  await expect(again.getByRole("button", { name: "Favorita", pressed: false })).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  await page.getByRole("button", { name: "Excluir álbum" }).click();
+  await page.getByRole("button", { name: "Confirmar exclusão" }).click();
+  await expect(page.getByText(/Nenhum álbum ainda/)).toBeVisible();
 });
 
 test("/healthz answers ok", async ({ request }) => {

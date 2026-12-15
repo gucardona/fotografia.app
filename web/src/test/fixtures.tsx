@@ -13,12 +13,12 @@ export function appCtx(over: Partial<AppCtx> = {}): AppCtx {
 }
 
 /** Renders inside the app context, React Query and an in-memory router; `toast` is a spy that receives every toast. */
-export function renderApp(ui: ReactElement, ctx: AppCtx = appCtx(), route = "/") {
+export function renderApp(ui: ReactElement, ctx: AppCtx = appCtx(), route: string | string[] = "/") {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const toast = vi.fn();
   const r = render(
     <QueryClientProvider client={qc}>
-      <MemoryRouter initialEntries={[route]}>
+      <MemoryRouter initialEntries={[route].flat()} initialIndex={[route].flat().length - 1}>
         <ToastContext.Provider value={{ toast, current: null, dismiss: vi.fn(), pause: vi.fn() }}>
           <Ctx.Provider value={ctx}>{ui}</Ctx.Provider>
         </ToastContext.Provider>

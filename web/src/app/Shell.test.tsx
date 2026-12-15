@@ -24,7 +24,7 @@ function renderAt(route: string) {
   );
 }
 
-const signedIn = () => mockFetch((url) => (url === "/api/me" ? { body: { user: admin } } : { status: 404 }));
+const signedIn = () => mockFetch((url) => (url === "/api/me" ? { body: { user: admin } } : url === "/api/folders" || url === "/api/albums" ? { body: [] } : { status: 404 }));
 const signedOut = () => mockFetch({ status: 401, body: { error: { code: "unauthenticated", message: "Faça login para continuar" } } });
 
 describe("the app shell", () => {
@@ -32,18 +32,19 @@ describe("the app shell", () => {
     signedIn();
     renderAt("/");
     expect(await screen.findByRole("heading", { name: "Galeria" })).toBeTruthy();
-    expect(screen.getByText("Nenhuma foto ainda.")).toBeTruthy();
+    expect(await screen.findByText("Nenhuma foto ainda.")).toBeTruthy();
     for (const nav of screen.getAllByRole("navigation", { name: "Navegação" })) {
       expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual(["Galeria", "Álbuns", "Links", "Lixeira"]);
     }
   });
 
-  it("reaches Ajustes only through the avatar, and offers no + yet", async () => {
+  it("reaches Ajustes only through the avatar, and the + opens the upload sheet", async () => {
     signedIn();
     renderAt("/");
     await screen.findByRole("heading", { name: "Galeria" });
     expect(screen.getAllByRole("link", { name: "Ajustes" }).length).toBeGreaterThan(0); // the sidebar profile and the page bar avatar
-    expect(screen.queryByRole("button", { name: /enviar fotos|novo/i })).toBeNull();
+    screen.getAllByRole("button", { name: "Enviar fotos" })[0].click();
+    expect(await screen.findByRole("dialog", { name: "Enviar fotos" })).toBeTruthy();
     for (const nav of screen.getAllByRole("navigation", { name: "Navegação" })) {
       expect(within(nav).queryByRole("link", { name: "Ajustes" })).toBeNull();
     }
