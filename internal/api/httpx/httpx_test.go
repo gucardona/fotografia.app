@@ -26,14 +26,14 @@ func TestFieldErrors(t *testing.T) {
 	if fe.Err() != nil {
 		t.Fatal("with no errors, err() is nil")
 	}
-	fe.Add("amount", "first")
-	fe.Add("amount", "second") // the first error of each field wins
+	fe.Add("name", "first")
+	fe.Add("name", "second") // the first error of each field wins
 	fe.Add("date", "invalid")
 	var ae *httpx.APIError
 	if !errors.As(fe.Err(), &ae) || ae.Status != 400 || ae.Code != "validation" {
 		t.Fatalf("err() = %v", fe.Err())
 	}
-	if ae.Fields["amount"] != "first" || ae.Fields["date"] != "invalid" || len(ae.Fields) != 2 {
+	if ae.Fields["name"] != "first" || ae.Fields["date"] != "invalid" || len(ae.Fields) != 2 {
 		t.Errorf("fields: %+v", ae.Fields)
 	}
 	if ae.Error() == "" || !httpx.AsAPIError(ae, &ae) {

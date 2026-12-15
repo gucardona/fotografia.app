@@ -40,7 +40,7 @@ func TestHealthzFailsWhenDatabaseIsGone(t *testing.T) {
 
 func TestRequiresJSONContentType(t *testing.T) {
 	app := apitest.New(t)
-	res, err := http.Post(app.URL()+"/api/auth/login", "text/plain", strings.NewReader(`{}`))
+	res, err := http.Post(app.URL()+"/api/session", "text/plain", strings.NewReader(`{}`))
 	if err != nil {
 		t.Fatal(err)
 	}

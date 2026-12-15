@@ -1,5 +1,5 @@
 // Package httpx holds the HTTP plumbing the API's area packages share: the error type, JSON helpers,
-// request context values, roles, the rate limiter and the Env the handlers run in.
+// request context values, the rate limiter and the Env the handlers run in.
 package httpx
 
 import (

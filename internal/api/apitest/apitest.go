@@ -30,7 +30,7 @@ import (
 	"fotografia/internal/testutil"
 )
 
-// Password is the password of every user AddUser creates.
+// Password is the admin's password in tests (the shortest the set-password command accepts).
 const Password = "senha-segura"
 
 // init lowers the bcrypt cost so logins in tests are fast.
@@ -66,14 +66,13 @@ func NewWith(t *testing.T, tweak func(*config.Config)) *App {
 	return &App{t: t, srv: srv, s: s}
 }
 
-// Client is an HTTP client with its own cookie jar, signed in as one user.
+// Client is an HTTP client with its own cookie jar, signed in as the admin.
 type Client struct {
 	app  *App
 	http *http.Client
 	User struct {
-		ID    int64  `json:"id"`
-		Name  string `json:"name"`
-		Email string `json:"email"`
+		ID   int64  `json:"id"`
+		Name string `json:"name"`
 	}
 }
 
@@ -99,24 +98,14 @@ func (j serverClockJar) SetCookies(u *url.URL, cookies []*http.Cookie) {
 	j.CookieJar.SetCookies(u, cookies)
 }
 
-// AddUser inserts a user straight into the database (the app has no sign-up), signs in as them and keeps the cookie.
-func (a *App) AddUser(name, email string) *Client {
+// AddAdmin creates the admin the way the set-password command does, signs in as them and keeps the cookie.
+func (a *App) AddAdmin() *Client {
 	a.t.Helper()
-	hash, err := bcrypt.GenerateFromPassword([]byte(Password), bcrypt.MinCost)
-	if err != nil {
-		a.t.Fatal(err)
-	}
-	if _, err := a.s.DB.Exec(`INSERT INTO users (name, email, password_hash) VALUES (?, ?, ?)`, name, email, string(hash)); err != nil {
+	if err := auth.SetAdminPassword(context.Background(), a.s.DB, Password); err != nil {
 		a.t.Fatal(err)
 	}
 	c := a.Anon()
-	var out struct {
-		ID    int64  `json:"id"`
-		Name  string `json:"name"`
-		Email string `json:"email"`
-	}
-	c.Do("POST", "/api/auth/login", map[string]string{"email": email, "password": Password}, 200, &out)
-	c.User = out
+	c.Do("POST", "/api/session", map[string]string{"password": Password}, 200, &c.User)
 	return c
 }
 

@@ -103,4 +103,12 @@ curl -fsS https://fotografia.<domain>/healthz; echo   # ok
 
 `scripts/remote-deploy.sh` activates each new release and rolls back on its own to the previous one if `/healthz` does not respond within 10 seconds. If the service does not start, `journalctl -u fotografia@production -n 50 --no-pager` shows the reason.
 
-The app has no admin account yet: the command that creates it comes in the next task.
+## 8. Create the admin
+
+Run it as the service user, so the database and its WAL files are not owned by root. The env file is readable by root only, so pass the database path on the command line (the same value as in the env file). The password comes from stdin, never from an argument, and the command refuses a terminal:
+
+```bash
+read -rs P && printf '%s' "$P" | sudo -u fotografia env FOTOGRAFIA_DB_PATH=/var/lib/fotografia/production/fotografia.db /opt/fotografia/production/current/fotografia admin set-password; unset P
+```
+
+At least 12 characters. Running it again replaces the password and signs out every session.

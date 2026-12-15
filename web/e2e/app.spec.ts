@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { email, password } from "./global-setup";
+import { password } from "./global-setup";
 
 // Login is rate limited per IP (10 per 15 minutes) and every test signs in, so each browser context
 // gets its own address; the server trusts X-Forwarded-For from loopback.
@@ -9,7 +9,6 @@ test.beforeEach(async ({ context }) => context.setExtraHTTPHeaders(fakeIP()));
 async function signIn(page: Page) {
   await page.goto("/");
   await expect(page).toHaveURL(/\/login$/); // without a session, it lands on the login
-  await page.getByLabel("E-mail").fill(email);
   await page.getByLabel("Senha", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Entrar" }).click();
   await expect(page.getByRole("heading", { name: "Galeria" })).toBeVisible();
@@ -17,10 +16,9 @@ async function signIn(page: Page) {
 
 test("a wrong password shows the message and stays on the login", async ({ page }) => {
   await page.goto("/login");
-  await page.getByLabel("E-mail").fill(email);
   await page.getByLabel("Senha", { exact: true }).fill("errada-errada");
   await page.getByRole("button", { name: "Entrar" }).click();
-  await expect(page.getByText("E-mail ou senha incorretos")).toBeVisible();
+  await expect(page.getByText("Senha incorreta")).toBeVisible();
   await expect(page).toHaveURL(/\/login$/);
 });
 
@@ -32,7 +30,7 @@ test("signs in to an empty Galeria with the four destinations, and signs out thr
   }
 
   await page.getByRole("link", { name: "Ajustes" }).filter({ visible: true }).click();
-  await expect(page.getByText(`Ana Souza · ${email}`)).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Ajustes" })).toBeVisible();
   await page.getByRole("button", { name: "Sair" }).click();
   await expect(page).toHaveURL(/\/login$/);
   await page.goto("/");

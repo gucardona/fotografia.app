@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { describe, expect, it, vi } from "vitest";
-import { ana, mockFetch } from "../test/fixtures";
+import { admin, mockFetch } from "../test/fixtures";
 import { App } from "./App";
 
 class FakeEventSource {
@@ -24,7 +24,7 @@ function renderAt(route: string) {
   );
 }
 
-const signedIn = () => mockFetch((url) => (url === "/api/me" ? { body: { user: ana } } : { status: 404 }));
+const signedIn = () => mockFetch((url) => (url === "/api/me" ? { body: { user: admin } } : { status: 404 }));
 const signedOut = () => mockFetch({ status: 401, body: { error: { code: "unauthenticated", message: "Faça login para continuar" } } });
 
 describe("the app shell", () => {
@@ -65,11 +65,10 @@ describe("the app shell", () => {
   });
 
   it("signs out from Ajustes and lands on the login", async () => {
-    const fetch = mockFetch((url) => (url === "/api/me" ? { body: { user: ana } } : { status: 204 }));
+    const fetch = mockFetch((url) => (url === "/api/me" ? { body: { user: admin } } : { status: 204 }));
     renderAt("/ajustes");
-    await screen.findByText("Ana Souza · ana@example.com");
-    screen.getByRole("button", { name: "Sair" }).click();
+    (await screen.findByRole("button", { name: "Sair" })).click();
     expect(await screen.findByRole("button", { name: "Entrar" })).toBeTruthy();
-    expect(fetch.mock.calls.some(([u, init]) => u === "/api/auth/logout" && init?.method === "POST")).toBe(true);
+    expect(fetch.mock.calls.some(([u, init]) => u === "/api/session" && init?.method === "DELETE")).toBe(true);
   });
 });
