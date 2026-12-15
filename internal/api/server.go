@@ -69,6 +69,13 @@ func (s *Server) Routes(spa fs.FS) http.Handler {
 	mux.Handle("GET /api/events", admin(s.events))
 	mux.Handle("POST /api/index", admin(s.index))
 	mux.Handle("GET /api/assets/{id}/thumb/{size}", admin(s.thumb))
+	mux.Handle("GET /api/folders", admin(s.folders))
+	mux.Handle("PATCH /api/folders/{id}", admin(s.setCover))
+	mux.Handle("GET /api/folders/{id}/assets", admin(s.folderAssets))
+	mux.Handle("GET /api/assets/{id}", admin(s.asset))
+	mux.Handle("PATCH /api/assets/{id}", admin(s.setFavorite))
+	mux.Handle("GET /api/assets/{id}/download", admin(s.download))
+	s.albumRoutes(mux, admin)
 
 	mux.HandleFunc("GET /healthz", s.healthz)
 	mux.Handle("/api/", public(func(http.ResponseWriter, *http.Request) error { return httpx.ErrNotFound }))
