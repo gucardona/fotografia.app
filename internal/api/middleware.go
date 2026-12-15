@@ -2,6 +2,7 @@ package api
 
 import (
 	"net/http"
+	"net/url"
 	"runtime/debug"
 	"strings"
 
@@ -65,11 +66,19 @@ func (s *Server) devCORS(next http.Handler) http.Handler {
 }
 
 // csp suits the built SPA: same-origin scripts, styles and bundled fonts; React sets inline style attributes.
-const csp = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; " +
-	"font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+// connect-src also lists the bucket's origin when there is one: the browser PUTs upload parts straight to it.
+func (s *Server) csp() string {
+	connect := "'self'"
+	if u, err := url.Parse(s.Cfg.B2.Endpoint); err == nil && u.Host != "" {
+		connect += " " + u.Scheme + "://" + u.Host
+	}
+	return "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; " +
+		"font-src 'self' data:; connect-src " + connect + "; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+}
 
 // securityHeaders goes on every response; API responses are not cached unless the handler says otherwise (SSE does).
 func (s *Server) securityHeaders(next http.Handler) http.Handler {
+	csp := s.csp()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		h.Set("X-Content-Type-Options", "nosniff")

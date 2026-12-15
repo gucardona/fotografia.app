@@ -118,11 +118,11 @@ func TestOpenCreatesTheBaseline(t *testing.T) {
 		}
 		tables = append(tables, n)
 	}
-	if got := strings.Join(tables, ","); got != "album_assets,albums,assets,folders,purged,sessions,skipped,users" {
-		t.Errorf("tables = %s, want album_assets,albums,assets,folders,purged,sessions,skipped,users", got)
+	if got := strings.Join(tables, ","); got != "album_assets,albums,assets,folders,purged,sessions,skipped,uploads,users" {
+		t.Errorf("tables = %s, want album_assets,albums,assets,folders,purged,sessions,skipped,uploads,users", got)
 	}
-	if v := count(t, d, `PRAGMA user_version`); v != 3 || v != latestVersion() {
-		t.Errorf("user_version = %d, want 3 (the baseline plus the library and albums migrations)", v)
+	if v := count(t, d, `PRAGMA user_version`); v != 4 || v != latestVersion() {
+		t.Errorf("user_version = %d, want 4 (the baseline plus the library, albums and uploads migrations)", v)
 	}
 }
 
@@ -145,7 +145,7 @@ func TestOpenIsIdempotent(t *testing.T) {
 }
 
 func TestOpenRefusesUnknownVersions(t *testing.T) {
-	for _, v := range []int{4, 7} { // newer than this binary knows
+	for _, v := range []int{5, 7} { // newer than this binary knows
 		path := filepath.Join(testutil.TempDir(t), "t.db")
 		raw, err := sql.Open("sqlite", path)
 		if err != nil {
@@ -268,5 +268,26 @@ func TestAlbumsMigrationRollback(t *testing.T) {
 	}
 	if n := count(t, d, `SELECT COUNT(*) FROM assets`); n != 0 || count(t, d, `PRAGMA user_version`) != 2 {
 		t.Error("the rollback should leave the library tables and version 2")
+	}
+}
+
+// The rollback the 0004 header documents works on a migrated database and leaves the version 3 tables.
+func TestUploadsMigrationRollback(t *testing.T) {
+	d := openTemp(t)
+	mustExec(t, d, `INSERT INTO uploads (key, upload_id, name, size, sha256, folder, part_size, created_at) VALUES ('a/b.jpg', 'u', 'b.jpg', 1, 's', 'a', 10, 't')`)
+	if _, err := d.Exec(`INSERT INTO uploads (key, upload_id, name, size, sha256, folder, part_size, created_at) VALUES ('a/b.jpg', 'v', 'b.jpg', 1, 's', 'a', 10, 't')`); err == nil {
+		t.Error("two open uploads for one key were accepted")
+	}
+	if _, err := d.Exec(`INSERT INTO uploads (key, upload_id, name, size, sha256, folder, part_size, created_at) VALUES ('A/B.JPG', 'v', 'B.JPG', 1, 's', 'A', 10, 't')`); err == nil {
+		t.Error("an open upload whose key differs only in case was accepted")
+	}
+	mustExec(t, d, `UPDATE uploads SET status = 'aborted'`)
+	mustExec(t, d, `INSERT INTO uploads (key, upload_id, name, size, sha256, folder, part_size, created_at) VALUES ('a/b.jpg', 'v', 'b.jpg', 1, 's', 'a', 10, 't')`)
+	mustExec(t, d, `DROP TABLE uploads; PRAGMA user_version = 3;`)
+	if n := count(t, d, `SELECT COUNT(*) FROM sqlite_master WHERE name LIKE 'uploads%'`); n != 0 {
+		t.Errorf("%d upload objects left after the rollback", n)
+	}
+	if count(t, d, `PRAGMA user_version`) != 3 || count(t, d, `SELECT COUNT(*) FROM albums`) != 0 {
+		t.Error("the rollback should leave version 3 and the albums table")
 	}
 }

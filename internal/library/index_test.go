@@ -258,3 +258,26 @@ func TestIndexIgnoresB2FolderMarkers(t *testing.T) {
 		t.Fatalf("run = %+v, want only a.jpg", r)
 	}
 }
+
+// An uploaded asset keeps the hash the browser claimed until the index reads the bytes: a wrong claim is corrected.
+func TestIndexRehashesAnUploadedAsset(t *testing.T) {
+	fake, st, d := setup(t)
+	key := "2026/2026-09_Serra/a.jpg"
+	fake.Put(key, []byte("real bytes"))
+	id, err := library.AddUploaded(context.Background(), d, key, 10, "claimed")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var folder string
+	if err := d.QueryRow(`SELECT f.path FROM assets a JOIN folders f ON f.id = a.folder_id WHERE a.id = ?`, id).Scan(&folder); err != nil || folder != "2026/2026-09_Serra" {
+		t.Fatalf("folder %q, %v", folder, err)
+	}
+	if r := run(t, st, d); r.Changed != 1 || st.gets != 1 {
+		t.Fatalf("result %+v, %d downloads", r, st.gets)
+	}
+	sum := sha256.Sum256([]byte("real bytes"))
+	var sha string
+	if err := d.QueryRow(`SELECT sha256 FROM assets WHERE id = ?`, id).Scan(&sha); err != nil || sha != hex.EncodeToString(sum[:]) {
+		t.Fatalf("sha %q, %v", sha, err)
+	}
+}

@@ -7,7 +7,7 @@ import { ToastProvider } from "../ui/Toast";
 import { Ctx, type AppCtx } from "./context";
 import { Sidebar } from "./Sidebar";
 import { TabBar } from "./TabBar";
-import { UploadSheet } from "./UploadSheet";
+import { UploadSheet } from "../features/upload/UploadSheet";
 
 /** The signed-in frame: sidebar on a desktop, tab bar on a phone, and the screen between them. */
 export function Shell() {

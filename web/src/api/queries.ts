@@ -1,7 +1,7 @@
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { ApiError, api } from "./client";
-import type { Album, AssetDetail, AssetPage, FolderNode, Me } from "./types";
+import type { Album, AssetDetail, AssetPage, FolderNode, Me, OpenUpload } from "./types";
 
 export const useMe = () => useQuery({ queryKey: ["me"], queryFn: () => api.get<Me>("/me"), staleTime: 60_000 });
 
@@ -85,3 +85,6 @@ export function useEvents(enabled: boolean) {
     };
   }, [enabled, qc]);
 }
+
+/** The uploads that were started and not finished, for resuming after a reload. */
+export const useOpenUploads = (enabled: boolean) => useQuery({ queryKey: ["uploads"], queryFn: () => api.get<OpenUpload[]>("/uploads"), enabled });

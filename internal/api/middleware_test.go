@@ -3,10 +3,13 @@ package api_test
 import (
 	"context"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"fotografia/internal/config"
+	"fotografia/internal/storage"
 
 	"fotografia/internal/api/apitest"
 )
@@ -116,5 +119,36 @@ func TestHSTSOnlyWithSecureCookies(t *testing.T) {
 	res := fetchSite(app.Anon(), "GET", "/api/me", "")
 	if got := res.Header.Get("Strict-Transport-Security"); got != "max-age=31536000" {
 		t.Errorf("HSTS = %q", got)
+	}
+}
+
+// The browser sends upload parts to the bucket, so the policy lets it connect there and nowhere else.
+func TestCSPAllowsOnlyTheBucketForUploads(t *testing.T) {
+	app := apitest.NewWith(t, func(c *config.Config) {
+		c.B2 = storage.S3Config{Endpoint: "https://s3.us-east-005.backblazeb2.com", Bucket: "b", KeyID: "i", AppKey: "k"}
+	})
+	res := fetchSite(app.AddAdmin(), "GET", "/api/me", "")
+	if got := res.Header.Get("Content-Security-Policy"); !strings.Contains(got, "connect-src 'self' https://s3.us-east-005.backblazeb2.com;") {
+		t.Errorf("CSP %q does not allow the bucket", got)
+	}
+	plain := fetchSite(apitest.New(t).AddAdmin(), "GET", "/api/me", "")
+	if got := plain.Header.Get("Content-Security-Policy"); !strings.Contains(got, "connect-src 'self';") {
+		t.Errorf("CSP %q without a bucket should keep connect-src 'self'", got)
+	}
+}
+
+// The URLs the browser is sent to are on the origin the CSP allows.
+func TestPresignedURLsAreOnTheCSPOrigin(t *testing.T) {
+	cfg := storage.S3Config{Endpoint: "https://s3.us-east-005.backblazeb2.com", Bucket: "b", KeyID: "i", AppKey: "k"}
+	app := apitest.NewWith(t, func(c *config.Config) { c.B2 = cfg })
+	csp := fetchSite(app.AddAdmin(), "GET", "/api/me", "").Header.Get("Content-Security-Policy")
+	st, _ := storage.NewS3(cfg)
+	put, _ := st.PresignPart(context.Background(), "a/b.mp4", "u", 1, 1, time.Minute)
+	get, _ := st.PresignGet(context.Background(), "a/b.jpg", time.Minute, "b.jpg")
+	for _, raw := range []string{put, get} {
+		u, _ := url.Parse(raw)
+		if want := "connect-src 'self' " + u.Scheme + "://" + u.Host + ";"; !strings.Contains(csp, want) {
+			t.Errorf("CSP %q lacks %q", csp, want)
+		}
 	}
 }

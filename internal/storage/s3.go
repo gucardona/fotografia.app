@@ -2,6 +2,7 @@ package storage
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/url"
@@ -42,7 +43,9 @@ func NewS3(cfg S3Config) (*S3Store, error) {
 		region = p[1]
 	}
 	c := s3.New(s3.Options{
-		Region:       region,
+		Region: region,
+		// presigned URLs must stay on the endpoint's own origin (the CSP allows only that one), not <bucket>.<endpoint>
+		UsePathStyle: true,
 		BaseEndpoint: aws.String(cfg.Endpoint),
 		Credentials:  credentials.NewStaticCredentialsProvider(cfg.KeyID, cfg.AppKey, ""),
 		// B2 does not take the SDK's default checksum trailers; send them only where the API requires.
@@ -67,6 +70,18 @@ func (s *S3Store) List(ctx context.Context, prefix string, fn func(Object) error
 		}
 	}
 	return nil
+}
+
+// Stat implements Store.
+func (s *S3Store) Stat(ctx context.Context, key string) (Object, error) {
+	out, err := s.c.HeadObject(ctx, &s3.HeadObjectInput{Bucket: &s.bucket, Key: &key})
+	var nf *types.NotFound
+	if errors.As(err, &nf) {
+		return Object{}, ErrNotFound
+	} else if err != nil {
+		return Object{}, err
+	}
+	return Object{Key: key, Size: aws.ToInt64(out.ContentLength), ETag: strings.Trim(aws.ToString(out.ETag), `"`), Modified: aws.ToTime(out.LastModified)}, nil
 }
 
 // Get implements Store.
@@ -112,8 +127,8 @@ func (s *S3Store) CreateMultipart(ctx context.Context, key string) (string, erro
 }
 
 // PresignPart implements Store.
-func (s *S3Store) PresignPart(ctx context.Context, key, uploadID string, part int, ttl time.Duration) (string, error) {
-	r, err := s.presign.PresignUploadPart(ctx, &s3.UploadPartInput{Bucket: &s.bucket, Key: &key, UploadId: &uploadID, PartNumber: aws.Int32(int32(part))}, //nolint:gosec // part numbers are 1 to 10000
+func (s *S3Store) PresignPart(ctx context.Context, key, uploadID string, part int, size int64, ttl time.Duration) (string, error) {
+	r, err := s.presign.PresignUploadPart(ctx, &s3.UploadPartInput{Bucket: &s.bucket, Key: &key, UploadId: &uploadID, PartNumber: aws.Int32(int32(part)), ContentLength: aws.Int64(size)}, //nolint:gosec // part numbers are 1 to 10000
 		s3.WithPresignExpires(ttl))
 	if err != nil {
 		return "", err
@@ -133,9 +148,32 @@ func (s *S3Store) CompleteMultipart(ctx context.Context, key, uploadID string, p
 	return err
 }
 
+// ListParts implements Store.
+func (s *S3Store) ListParts(ctx context.Context, key, uploadID string) ([]Part, error) {
+	var out []Part
+	p := s3.NewListPartsPaginator(s.c, &s3.ListPartsInput{Bucket: &s.bucket, Key: &key, UploadId: &uploadID})
+	for p.HasMorePages() {
+		page, err := p.NextPage(ctx)
+		var nu *types.NoSuchUpload
+		if errors.As(err, &nu) {
+			return nil, ErrNotFound
+		} else if err != nil {
+			return nil, err
+		}
+		for _, pt := range page.Parts {
+			out = append(out, Part{Number: int(aws.ToInt32(pt.PartNumber)), ETag: aws.ToString(pt.ETag)})
+		}
+	}
+	return out, nil
+}
+
 // AbortMultipart implements Store.
 func (s *S3Store) AbortMultipart(ctx context.Context, key, uploadID string) error {
 	_, err := s.c.AbortMultipartUpload(ctx, &s3.AbortMultipartUploadInput{Bucket: &s.bucket, Key: &key, UploadId: &uploadID})
+	var nu *types.NoSuchUpload
+	if errors.As(err, &nu) { // already gone: the goal is met
+		return nil
+	}
 	return err
 }
 

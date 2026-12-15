@@ -290,3 +290,17 @@ func ensureFolder(ctx context.Context, db *sql.DB, cache map[string]int64, p str
 	cache[p] = id
 	return id, nil
 }
+
+// AddUploaded records an object the browser just sent and the server verified: its folder is made from the key like
+// the index does, its etag stays empty so the next index run reads the bytes once and checks the hash the browser
+// claimed. It returns the new asset's id; a taken key or a live twin comes back as a UNIQUE error.
+func AddUploaded(ctx context.Context, db *sql.DB, key string, size int64, sha string) (int64, error) {
+	fid, err := folderOf(ctx, db, map[string]int64{}, key)
+	if err != nil {
+		return 0, err
+	}
+	var id int64
+	err = db.QueryRowContext(ctx, `INSERT INTO assets (folder_id, key, kind, sha256, size, etag, mime) VALUES (?, ?, ?, ?, ?, '', ?) RETURNING id`,
+		fid, key, kindOf(key), sha, size, mime.TypeByExtension(path.Ext(key))).Scan(&id)
+	return id, err
+}
