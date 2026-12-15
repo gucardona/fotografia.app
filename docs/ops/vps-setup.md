@@ -136,4 +136,4 @@ The browser sends upload parts straight to the bucket (presigned `PUT`), so the 
 ]
 ```
 
-`<domain>` is the app's HTTPS origin. Only `PUT` is needed (downloads are redirects the browser follows, not CORS requests). The e2e tests use `cmd/fakes3`, which answers every origin; they do not prove this rule, so check one real upload from the phone after setting it.
+`<domain>` is the app's HTTPS origin. The app asks for path-style URLs (`https://s3.<region>.backblazeb2.com/<bucket>/...`), so the browser connects to the endpoint's own origin, which is the one the CSP's `connect-src` lists. Only `PUT` is needed (downloads are redirects the browser follows, not CORS requests). The e2e tests use `cmd/fakes3`, which answers every origin; they do not prove this rule, so check one real upload from the phone after setting it.

@@ -126,6 +126,9 @@ export function UploadSheet({ open, onClose }: { open: boolean; onClose: () => v
   const active = new Set(items.filter((i) => i.status === "sending" || i.status === "paused" || i.status === "hashing").map((i) => i.uploadId));
   const pending = (open$.data ?? []).filter((u) => !active.has(u.id));
   const waiting = items.filter((i) => i.status === "waiting").length;
+  const isPreset = (i: Item) => /\.xmp$/i.test(i.file.name);
+  const hasPreset = items.some((i) => i.status === "waiting" && isPreset(i));
+  const needsEvent = items.some((i) => i.status === "waiting" && !isPreset(i)); // presets go to _presets, whatever the form says
   const sending = items.some((i) => ["hashing", "sending", "paused"].includes(i.status));
 
   return (
@@ -169,6 +172,7 @@ export function UploadSheet({ open, onClose }: { open: boolean; onClose: () => v
       </div>
       <Segmented label="Pasta" value={fields.sub} onChange={(sub) => set({ sub })} options={[{ value: "auto", label: "Automática" }, { value: "01-Originals", label: "Originais" }, { value: "02-Exports", label: "Exportações" }]} />
 
+      {hasPreset && <p className="muted">Predefinições (.xmp) vão para a pasta _presets, sem evento nem data.</p>}
       <div className="actions">
         <button type="button" className="btn ghost" onClick={() => input.current?.click()}>Escolher arquivos</button>
         <input ref={input} type="file" multiple hidden aria-label="Arquivos" accept=".arw,.jpg,.jpeg,.heic,.png,.mp4,.mov,.xmp" onChange={(e) => void pick(e.target.files)} />
@@ -180,7 +184,7 @@ export function UploadSheet({ open, onClose }: { open: boolean; onClose: () => v
             <li className="up-item" key={i.key}>
               <div className="up-name">{i.file.name} <span className="muted">{size(i.file.size)}</span></div>
               {["hashing", "sending", "paused"].includes(i.status) && <progress max={1} value={i.progress} aria-label={`Progresso de ${i.file.name}`} />}
-              <div className={i.status === "error" ? "up-state error" : "up-state muted"} role={i.status === "error" ? "alert" : undefined}>{label(i)}</div>
+              <div className={i.status === "error" ? "up-state error" : "up-state muted"} role={i.status === "error" ? "alert" : "status"}>{label(i)}</div>
               <div className="up-actions">
                 {i.status === "sending" && <button type="button" className="btn-text" aria-label={`Pausar ${i.file.name}`} onClick={() => pause(i)}>Pausar</button>}
                 {i.status === "paused" && <button type="button" className="btn-text" aria-label={`Continuar ${i.file.name}`} onClick={() => resume(i)}>Continuar</button>}
@@ -193,7 +197,7 @@ export function UploadSheet({ open, onClose }: { open: boolean; onClose: () => v
       )}
 
       <div className="actions">
-        <button type="button" className="btn" disabled={waiting === 0 || sending || !fields.event.trim() || !fields.date} onClick={send}>
+        <button type="button" className="btn" disabled={waiting === 0 || sending || (needsEvent && !fields.event.trim()) || !fields.date} onClick={send}>
           {waiting > 1 ? `Enviar ${waiting} arquivos` : "Enviar"}
         </button>
       </div>

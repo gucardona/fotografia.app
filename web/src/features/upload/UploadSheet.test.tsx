@@ -51,4 +51,12 @@ describe("UploadSheet", () => {
     expect((await screen.findByRole("alert")).textContent).toBe("Tipo de arquivo não aceito");
     expect(screen.getByRole("button", { name: "Tentar de novo a.jpg" })).toBeTruthy();
   });
+
+  it("lets a preset go without an event, and says where it goes", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("[]")));
+    renderApp(<UploadSheet open onClose={() => {}} />);
+    await userEvent.upload(screen.getByLabelText("Arquivos"), new File(["x"], "look.xmp"));
+    expect(screen.getByText(/vão para a pasta _presets/)).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Enviar" }) as HTMLButtonElement).disabled).toBe(false);
+  });
 });

@@ -1,4 +1,4 @@
-import { api } from "../../api/client";
+import { ApiError, api } from "../../api/client";
 import type { UploadStart } from "../../api/types";
 import { sha256Hex } from "../../lib/hash";
 
@@ -55,6 +55,13 @@ export function fieldsFromKey(key: string): Fields | null {
 
 export class Canceled extends Error {}
 
+/** The bucket answered a part with a refusal; 403 means the presigned URL expired. */
+export class PartRefused extends Error {
+  constructor(readonly status: number) {
+    super(`O armazenamento recusou a parte (${status})`);
+  }
+}
+
 /** Pause and cancel for one file: workers wait at `gate` while paused; a part already in flight finishes. */
 export class Control {
   paused = false;
@@ -81,7 +88,7 @@ export function putPart(url: string, body: Blob, onBytes: (n: number) => void, c
     x.onerror = () => reject(new Error("Sem conexão com o armazenamento"));
     x.onabort = () => reject(new Canceled());
     x.onload = () => {
-      if (x.status < 200 || x.status > 299) return reject(new Error(`O armazenamento recusou a parte (${x.status})`));
+      if (x.status < 200 || x.status > 299) return reject(new PartRefused(x.status));
       const etag = x.getResponseHeader("ETag"); // null unless the bucket's CORS rule exposes it
       if (etag) resolve(etag);
       else reject(new Error("O armazenamento não devolveu o ETag (CORS do bucket)"));
@@ -99,7 +106,7 @@ async function retrying<T>(fn: () => Promise<T>, ctl: Control): Promise<T> {
     try {
       return await fn();
     } catch (e) {
-      if (e instanceof Canceled || ctl.canceled || attempt >= 3) throw e;
+      if (e instanceof Canceled || ctl.canceled || attempt >= 3 || (e instanceof PartRefused && e.status === 403)) throw e; // a 403 is an expired URL: only a new one helps
       await new Promise((r) => setTimeout(r, retryDelay.ms * 2 ** attempt));
     }
   }
@@ -114,10 +121,14 @@ export interface Hooks {
 }
 
 const PARALLEL = 3;
+const RENEWALS = 3; // how many times a file may ask for fresh URLs after a part failed for good
 
 /**
  * Sends one file: hash it, ask the server, PUT the missing parts (3 at a time, each retried 3 times) and complete.
- * Cancelling discards the multipart upload on the server. `put` is the part sender, replaceable in tests.
+ * When a part fails for good (retries used up, or its URL expired after a long pause) it asks the server again with
+ * the hash it already has: the server answers with fresh URLs and the parts the bucket holds, and sending goes on
+ * without hashing again, up to 3 times. Cancelling discards the multipart upload on the server. `put` is the part
+ * sender, replaceable in tests.
  */
 export async function sendFile(file: File, folder: FolderBody, ctl: Control, hooks: Hooks, put = putPart): Promise<Outcome> {
   hooks.state("hashing");
@@ -127,42 +138,55 @@ export async function sendFile(file: File, folder: FolderBody, ctl: Control, hoo
   });
   await ctl.gate();
   hooks.progress(0);
-  const start = await api.post<UploadStart>("/uploads", { name: file.name, size: file.size, sha256, folder });
-  if (start.status !== "upload") return { kind: start.status, id: start.id };
-  hooks.uploadId(start.id);
-  hooks.state("sending");
+  let uploadId = 0;
   try {
-    const partSize = start.part_size ?? 0;
-    const etags = new Map((start.done ?? []).map((p) => [p.n, p.etag]));
-    const total = file.size;
-    const sent = new Map<number, number>(); // bytes of each part that reached the bucket, or are on their way
-    const size = (n: number) => Math.min(n * partSize, total) - (n - 1) * partSize;
-    for (const n of etags.keys()) sent.set(n, size(n));
-    const report = () => hooks.progress([...sent.values()].reduce((a, b) => a + b, 0) / total);
-    report();
-    const queue = [...(start.parts ?? [])];
-    const worker = async () => {
+    for (let round = 0; ; round++) {
+      const start = await api.post<UploadStart>("/uploads", { name: file.name, size: file.size, sha256, folder });
+      if (start.status !== "upload") return { kind: start.status, id: start.id };
+      uploadId = start.id;
+      hooks.uploadId(start.id);
+      hooks.state("sending");
       try {
-        for (let p = queue.shift(); p; p = queue.shift()) {
-          await ctl.gate();
-          const blob = file.slice((p.n - 1) * partSize, (p.n - 1) * partSize + size(p.n));
-          const { n, url } = p;
-          const etag = await retrying(() => put(url, blob, (b) => { sent.set(n, b); report(); }, ctl).catch((e) => { sent.set(n, 0); throw e; }), ctl);
-          etags.set(n, etag);
-          sent.set(n, size(n));
-          report();
-        }
+        return { kind: "done", id: await sendParts(file, start, ctl, hooks, put) };
       } catch (e) {
-        queue.length = 0; // the other workers stop at their next part
-        throw e;
+        if (e instanceof Canceled || e instanceof ApiError || ctl.canceled || round >= RENEWALS) throw e; // a refusal of the server itself is final
       }
-    };
-    await Promise.all(Array.from({ length: PARALLEL }, worker));
-    const parts = [...etags].map(([n, etag]) => ({ n, etag }));
-    const { id } = await api.post<{ id: number }>(`/uploads/${start.id}/complete`, { parts });
-    return { kind: "done", id };
+    }
   } catch (e) {
-    if (e instanceof Canceled || ctl.canceled) await api.del(`/uploads/${start.id}`).catch(() => {});
+    if (uploadId && (e instanceof Canceled || ctl.canceled)) await api.del(`/uploads/${uploadId}`).catch(() => {});
     throw e;
   }
+}
+
+/** PUTs the parts `start` lists, 3 at a time, then completes the upload and returns the asset's id. */
+async function sendParts(file: File, start: UploadStart, ctl: Control, hooks: Hooks, put: typeof putPart): Promise<number> {
+  const partSize = start.part_size ?? 0;
+  const etags = new Map((start.done ?? []).map((p) => [p.n, p.etag]));
+  const total = file.size;
+  const sent = new Map<number, number>(); // bytes of each part that reached the bucket, or are on their way
+  const size = (n: number) => Math.min(n * partSize, total) - (n - 1) * partSize;
+  for (const n of etags.keys()) sent.set(n, size(n));
+  const report = () => hooks.progress([...sent.values()].reduce((a, b) => a + b, 0) / total);
+  report();
+  const queue = [...(start.parts ?? [])];
+  const worker = async () => {
+    try {
+      for (let p = queue.shift(); p; p = queue.shift()) {
+        await ctl.gate();
+        const blob = file.slice((p.n - 1) * partSize, (p.n - 1) * partSize + size(p.n));
+        const { n, url } = p;
+        const etag = await retrying(() => put(url, blob, (b) => { sent.set(n, b); report(); }, ctl).catch((e) => { sent.set(n, 0); throw e; }), ctl);
+        etags.set(n, etag);
+        sent.set(n, size(n));
+        report();
+      }
+    } catch (e) {
+      queue.length = 0; // the other workers stop at their next part
+      throw e;
+    }
+  };
+  const done = await Promise.allSettled(Array.from({ length: PARALLEL }, worker)); // none still running when a round ends
+  for (const d of done) if (d.status === "rejected") throw d.reason;
+  const parts = [...etags].map(([n, etag]) => ({ n, etag }));
+  return (await api.post<{ id: number }>(`/uploads/${start.id}/complete`, { parts })).id;
 }

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { Canceled, Control, fieldsFromKey, folderBody, retryDelay, sendFile, suggestSub } from "./upload";
+import { Canceled, Control, PartRefused, fieldsFromKey, folderBody, retryDelay, sendFile, suggestSub } from "./upload";
 
 const fields = { date: "2026-09-06", unknownDay: false, event: "Serra Catarinense", place: "Rio do Rastro", sub: "auto" as const };
 
@@ -79,7 +79,8 @@ describe("sendFile", () => {
     calls.length = 0;
     const dead = vi.fn(async () => { throw new Error("rede"); });
     await expect(sendFile(file(), folderBody(fields, "a.mp4"), new Control(), hooks(), dead)).rejects.toThrow("rede");
-    expect(dead.mock.calls.length).toBeLessThanOrEqual(12); // each of the 3 parts in flight: the first try and 3 retries
+    expect(dead.mock.calls.length).toBeLessThanOrEqual(3 * 4 * 4); // 3 parts in flight, each tried 4 times, over the first round and 3 renewals
+    expect(calls.filter((c) => c.url === "/api/uploads")).toHaveLength(4); // the first ask and 3 renewals, then it gives up
     expect(calls.some((c) => c.url.endsWith("/complete") || c.url === "/api/uploads/5")).toBe(false);
   });
 
@@ -92,6 +93,27 @@ describe("sendFile", () => {
     expect(calls.at(-1)?.body).toEqual({ parts: [{ n: 1, etag: '"old1"' }, { n: 2, etag: '"old2"' }, { n: 3, etag: '"new3"' }] });
     const sending = h.progress.mock.calls.slice(h.progress.mock.calls.findIndex(([p]) => p === 0) + 1);
     expect(sending[0][0]).toBeCloseTo(0.8); // 20 of 25 bytes were already there
+  });
+
+  it("asks again with the hash it has when an URL expired, and goes on with the fresh URLs without hashing again", async () => {
+    let asked = 0;
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit = {}) => {
+      calls.push({ url, body: init.body && JSON.parse(init.body as string) });
+      if (url.endsWith("/complete")) return new Response(JSON.stringify({ id: 9 }));
+      asked++;
+      // the second answer: part 1 is in the bucket, parts 2 and 3 have new URLs
+      return new Response(JSON.stringify(asked === 1 ? start : { ...start, parts: [2, 3].map((n) => ({ n, url: `https://new/${n}` })), done: [{ n: 1, etag: '"e1"' }] }));
+    }));
+    const put = vi.fn(async (url: string) => {
+      if (url.startsWith("https://b/") && !url.endsWith("/1")) throw new PartRefused(403); // expired after a long pause
+      return `"e${url.at(-1)}"`;
+    });
+    const out = await sendFile(file(), folderBody(fields, "a.mp4"), new Control(), hooks(), put);
+    expect(out).toEqual({ kind: "done", id: 9 });
+    expect(asked).toBe(2);
+    expect(calls.filter((c) => c.url === "/api/uploads")[1].body).toEqual(calls[0].body); // the same sha256, no second hashing
+    expect(put.mock.calls.filter(([u]) => u === "https://b/2")).toHaveLength(1); // a 403 is not retried
+    expect(calls.at(-1)?.body).toEqual({ parts: [{ n: 1, etag: '"e1"' }, { n: 2, etag: '"e2"' }, { n: 3, etag: '"e3"' }] });
   });
 
   it("does not send what the server already has", async () => {
