@@ -76,3 +76,23 @@ func TestAlbumsCRUDAndItsPhotos(t *testing.T) {
 		t.Errorf("deleting the album removed photos: %d left", n)
 	}
 }
+
+// A preset or other non-photo file is not part of the gallery: it answers 404 like a trashed one.
+func TestOnlyPhotosAndVideosAreInTheGallery(t *testing.T) {
+	app, c := libApp(t, nil)
+	app.Server().DB.Exec(`INSERT INTO assets (id, folder_id, key, kind, sha256, size, etag) VALUES (7, 3, '2026/p.xmp', 'preset', 'h7', 1, 'e')`) //nolint:errcheck,gosec // test setup
+	var a album
+	c.Do("POST", "/api/albums", map[string]any{"name": "A"}, 201, &a)
+	if got := c.Status("POST", fmt.Sprintf("/api/albums/%d/assets", a.ID), map[string]any{"asset_id": 7}); got != 404 {
+		t.Errorf("add a preset: status %d, want 404", got)
+	}
+	if got := c.Status("GET", "/api/assets/7", nil); got != 404 {
+		t.Errorf("preset detail: status %d, want 404", got)
+	}
+	if got := c.Status("PATCH", "/api/assets/7", map[string]any{"favorite": true}); got != 404 {
+		t.Errorf("preset favorite: status %d, want 404", got)
+	}
+	if got := c.Status("GET", "/api/assets/7/download", nil); got != 404 {
+		t.Errorf("preset download: status %d, want 404", got)
+	}
+}

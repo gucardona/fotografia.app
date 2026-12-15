@@ -75,6 +75,7 @@ type assetPage struct {
 
 // folderAssets lists the assets of a folder and of the folders under it, by the date the camera wrote and then by
 // id, one page per call. The cursor is opaque to the client: the sort key and id of the last asset it has.
+// shortcut: sorts the whole subtree on every page, fine for thousands of photos; add a (folder, taken_at, id) index or a closure table when a tree holds tens of thousands.
 func (s *Server) folderAssets(w http.ResponseWriter, r *http.Request) error {
 	id, err := httpx.PathID(r, "id")
 	if err != nil {
@@ -142,7 +143,7 @@ func (s *Server) detailOf(r *http.Request, id int64) (assetDetail, error) {
 	var key string
 	var exif sql.NullString
 	err := s.DB.QueryRowContext(r.Context(), `SELECT `+_itemCols+`, a.folder_id, f.path, a.mime, a.size, a.exif_json
-		FROM assets a JOIN folders f ON f.id = a.folder_id WHERE a.id = ? AND a.deleted_at IS NULL AND a.hidden = 0`, id).
+		FROM assets a JOIN folders f ON f.id = a.folder_id WHERE a.id = ? AND `+_visible, id).
 		Scan(&d.ID, &key, &d.Kind, &d.TakenAt, &d.Width, &d.Height, &d.Favorite, &d.FolderID, &d.FolderPath, &d.Mime, &d.Size, &exif)
 	if err != nil {
 		return d, err
@@ -190,7 +191,7 @@ func (s *Server) setFavorite(w http.ResponseWriter, r *http.Request) error {
 	if in.Favorite == nil {
 		return httpx.ErrBadRequest("Informe se a foto é favorita")
 	}
-	res, err := s.DB.ExecContext(r.Context(), `UPDATE assets SET favorite = ? WHERE id = ? AND deleted_at IS NULL AND hidden = 0`, *in.Favorite, id)
+	res, err := s.DB.ExecContext(r.Context(), `UPDATE assets SET favorite = ? WHERE id = ? AND kind IN ('photo','video') AND deleted_at IS NULL AND hidden = 0`, *in.Favorite, id)
 	if err != nil {
 		return err
 	}
@@ -212,7 +213,7 @@ func (s *Server) download(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	var key string
-	if err := s.DB.QueryRowContext(r.Context(), `SELECT key FROM assets WHERE id = ? AND deleted_at IS NULL AND hidden = 0`, id).Scan(&key); err != nil {
+	if err := s.DB.QueryRowContext(r.Context(), `SELECT key FROM assets WHERE id = ? AND kind IN ('photo','video') AND deleted_at IS NULL AND hidden = 0`, id).Scan(&key); err != nil {
 		return err
 	}
 	store, err := s.store()

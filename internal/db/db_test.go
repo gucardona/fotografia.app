@@ -259,6 +259,9 @@ func TestLibraryMigrationKeepsDataAndLimitsLiveHashes(t *testing.T) {
 func TestAlbumsMigrationRollback(t *testing.T) {
 	d := openTemp(t)
 	mustExec(t, d, `INSERT INTO albums (id, name) VALUES (1, 'A')`)
+	if n := count(t, d, `SELECT COUNT(*) FROM pragma_table_info('albums') WHERE name = 'cover_asset_id'`); n != 0 {
+		t.Error("an album's cover is its first live photo, not a column")
+	}
 	mustExec(t, d, `DROP TABLE album_assets; DROP TABLE albums; PRAGMA user_version = 2;`)
 	if n := count(t, d, `SELECT COUNT(*) FROM sqlite_master WHERE name LIKE 'album%'`); n != 0 {
 		t.Errorf("%d album objects left after the rollback", n)

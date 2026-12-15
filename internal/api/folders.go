@@ -29,6 +29,7 @@ type folderNode struct {
 }
 
 // folders answers the tree of folders that hold at least one visible asset, with counts and a cover each.
+// shortcut: one window-function pass over every visible asset per call, fine for thousands; cache or store per-folder counts when the library holds tens of thousands.
 func (s *Server) folders(w http.ResponseWriter, r *http.Request) error {
 	rows, err := s.DB.QueryContext(r.Context(), `SELECT id, parent_id, name, path, cover_asset_id FROM folders ORDER BY path = '', path`)
 	if err != nil {

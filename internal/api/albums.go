@@ -9,8 +9,8 @@ import (
 	"fotografia/internal/api/httpx"
 )
 
-// _albumList is the albums with their visible photo count and cover: the chosen one, else the first photo added.
-const _albumList = `SELECT al.id, al.name, COALESCE(c.n, 0), COALESCE(al.cover_asset_id, c.first) FROM albums al
+// _albumList is the albums with their visible photo count and cover: the first live photo added.
+const _albumList = `SELECT al.id, al.name, COALESCE(c.n, 0), c.first FROM albums al
 	LEFT JOIN (SELECT aa.album_id, COUNT(*) n,
 		(SELECT x.asset_id FROM album_assets x JOIN assets b ON b.id = x.asset_id
 		 WHERE x.album_id = aa.album_id AND b.kind IN ('photo','video') AND b.deleted_at IS NULL AND b.hidden = 0 ORDER BY x.position LIMIT 1) first
@@ -185,7 +185,7 @@ func (s *Server) addToAlbum(w http.ResponseWriter, r *http.Request) error {
 		if err := tx.QueryRowContext(r.Context(), `SELECT 1 FROM albums WHERE id = ?`, id).Scan(&one); err != nil {
 			return err
 		}
-		if err := tx.QueryRowContext(r.Context(), `SELECT 1 FROM assets a WHERE a.id = ? AND a.deleted_at IS NULL AND a.hidden = 0`, in.AssetID).Scan(&one); err != nil {
+		if err := tx.QueryRowContext(r.Context(), `SELECT 1 FROM assets a WHERE a.id = ? AND `+_visible, in.AssetID).Scan(&one); err != nil {
 			return err
 		}
 		_, err := tx.ExecContext(r.Context(), `INSERT OR IGNORE INTO album_assets (album_id, asset_id, position)
