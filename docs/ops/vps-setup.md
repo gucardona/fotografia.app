@@ -118,3 +118,22 @@ read -rs P && printf '%s' "$P" | sudo -u fotografia env FOTOGRAFIA_DB_PATH=/var/
 ```
 
 At least 12 characters. Running it again replaces the password and signs out every session.
+
+## 9. TODO (Task 9): CORS on the bucket
+
+The browser sends upload parts straight to the bucket (presigned `PUT`), so the bucket needs this CORS rule before uploads work in production. Until it is set, the upload sheet fails with "O armazenamento não devolveu o ETag". In the B2 console (Buckets, the bucket, CORS Rules, "Share everything in this bucket with this one origin" is too wide; use custom rules) or with `b2 bucket update --cors-rules`:
+
+```json
+[
+  {
+    "corsRuleName": "fotografia-upload",
+    "allowedOrigins": ["https://fotografia.<domain>"],
+    "allowedOperations": ["s3_put"],
+    "allowedHeaders": ["content-type"],
+    "exposeHeaders": ["ETag"],
+    "maxAgeSeconds": 3600
+  }
+]
+```
+
+`<domain>` is the app's HTTPS origin. Only `PUT` is needed (downloads are redirects the browser follows, not CORS requests). The e2e tests use `cmd/fakes3`, which answers every origin; they do not prove this rule, so check one real upload from the phone after setting it.

@@ -75,6 +75,10 @@ func (s *Server) Routes(spa fs.FS) http.Handler {
 	mux.Handle("GET /api/assets/{id}", admin(s.asset))
 	mux.Handle("PATCH /api/assets/{id}", admin(s.setFavorite))
 	mux.Handle("GET /api/assets/{id}/download", admin(s.download))
+	mux.Handle("GET /api/uploads", admin(s.listUploads))
+	mux.Handle("POST /api/uploads", admin(s.startUpload))
+	mux.Handle("POST /api/uploads/{id}/complete", admin(s.completeUpload))
+	mux.Handle("DELETE /api/uploads/{id}", admin(s.abortUpload))
 	s.albumRoutes(mux, admin)
 
 	mux.HandleFunc("GET /healthz", s.healthz)
