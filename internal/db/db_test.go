@@ -118,11 +118,11 @@ func TestOpenCreatesTheBaseline(t *testing.T) {
 		}
 		tables = append(tables, n)
 	}
-	if got := strings.Join(tables, ","); got != "sessions,users" {
-		t.Errorf("tables = %s, want sessions,users", got)
+	if got := strings.Join(tables, ","); got != "assets,folders,purged,sessions,users" {
+		t.Errorf("tables = %s, want assets,folders,purged,sessions,users", got)
 	}
-	if v := count(t, d, `PRAGMA user_version`); v != 1 || v != latestVersion() {
-		t.Errorf("user_version = %d, want 1 (the baseline, no migrations yet)", count(t, d, `PRAGMA user_version`))
+	if v := count(t, d, `PRAGMA user_version`); v != 2 || v != latestVersion() {
+		t.Errorf("user_version = %d, want 2 (the baseline plus the library migration)", v)
 	}
 }
 
@@ -145,7 +145,7 @@ func TestOpenIsIdempotent(t *testing.T) {
 }
 
 func TestOpenRefusesUnknownVersions(t *testing.T) {
-	for _, v := range []int{2, 7} { // newer than this binary knows
+	for _, v := range []int{3, 7} { // newer than this binary knows
 		path := filepath.Join(testutil.TempDir(t), "t.db")
 		raw, err := sql.Open("sqlite", path)
 		if err != nil {
@@ -168,6 +168,7 @@ func withMigrations(t *testing.T, m ...string) {
 }
 
 func TestMigrationUpgradesInPlaceAndKeepsACopy(t *testing.T) {
+	withMigrations(t) // start from the version 1 baseline
 	path := filepath.Join(testutil.TempDir(t), "t.db")
 	d, err := Open(path)
 	if err != nil {
@@ -193,6 +194,7 @@ func TestMigrationUpgradesInPlaceAndKeepsACopy(t *testing.T) {
 }
 
 func TestFailedMigrationKeepsTheVersion(t *testing.T) {
+	withMigrations(t) // start from the version 1 baseline
 	path := filepath.Join(testutil.TempDir(t), "t.db")
 	d, err := Open(path)
 	if err != nil {
@@ -212,5 +214,43 @@ func TestFailedMigrationKeepsTheVersion(t *testing.T) {
 	defer d.Close() //nolint:errcheck // test cleanup
 	if n := count(t, d, `SELECT COUNT(*) FROM pragma_table_info('users') WHERE name = 'ok'`); n != 0 {
 		t.Error("a failed migration left a half-applied column")
+	}
+}
+
+func TestLibraryMigrationKeepsDataAndLimitsLiveHashes(t *testing.T) {
+	path := filepath.Join(testutil.TempDir(t), "t.db")
+	withMigrations(t) // a database created by the first release: version 1
+	d, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, d, `INSERT INTO users (id, name, email, password_hash) VALUES (1, 'A', 'a@x', 'h')`)
+	_ = d.Close()
+
+	_migrations = []string{_libraryMigration}
+	d, err = Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close() //nolint:errcheck // test cleanup
+	if n := count(t, d, `SELECT COUNT(*) FROM users`); n != 1 {
+		t.Fatalf("users = %d after the migration, want 1", n)
+	}
+	if _, err := os.Stat(path + ".pre-v1.bak"); err != nil {
+		t.Errorf("no pre-migration copy: %v", err)
+	}
+	mustExec(t, d, `INSERT INTO folders (id, name, path) VALUES (1, 'f', 'f')`)
+	ins := func(key string, deleted string) error {
+		_, err := d.Exec(`INSERT INTO assets (folder_id, key, kind, sha256, size, etag, deleted_at) VALUES (1, ?, 'photo', 'abc', 1, 'e', NULLIF(?, ''))`, key, deleted)
+		return err
+	}
+	if err := ins("a", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := ins("b", ""); err == nil {
+		t.Error("two live assets with the same sha256 were accepted")
+	}
+	if err := ins("c", "2026-01-01T00:00:00Z"); err != nil {
+		t.Errorf("a trashed twin should be allowed: %v", err)
 	}
 }
