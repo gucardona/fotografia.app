@@ -13,6 +13,7 @@ import (
 	"fotografia/internal/db"
 	"fotografia/internal/library"
 	"fotografia/internal/storage"
+	"fotografia/internal/thumbs"
 )
 
 // maxPasswordInput caps what the command reads from stdin, far above any real password.
@@ -52,6 +53,8 @@ func runIndex(ctx context.Context, getenv func(string) string) error {
 		return err
 	}
 	fmt.Printf("added %d, changed %d, hidden %d, moved %d, duplicates %d, failed %d\n", res.Added, res.Changed, res.Hidden, res.Moved, res.Duplicates, res.Failed)
+	n := (&thumbs.Service{Store: store, DB: d, Dir: cfg.ThumbDir}).Run(ctx)
+	fmt.Printf("thumbnails: %d assets handled\n", n)
 	return nil
 }
 

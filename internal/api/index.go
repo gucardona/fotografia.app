@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"net/http"
 
 	"fotografia/internal/api/httpx"
@@ -21,6 +22,11 @@ func (s *Server) index(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	s.bg.Add(1)
+	go func() { //nolint:gosec // outlives the request on purpose; the thumbnails take long; they are made while the response is already on its way
+		defer s.bg.Done()
+		s.thumbs.Run(context.Background())
+	}()
 	httpx.WriteJSON(w, http.StatusOK, res)
 	return nil
 }

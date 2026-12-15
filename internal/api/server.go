@@ -6,24 +6,38 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"sync"
 	"time"
 
 	"fotografia/internal/api/auth"
 	"fotografia/internal/api/httpx"
 	"fotografia/internal/config"
 	"fotografia/internal/events"
+	"fotografia/internal/storage"
+	"fotografia/internal/thumbs"
 )
 
 // Server holds what the HTTP handlers share: the database, the settings and the background services.
 type Server struct {
 	*httpx.Env
 	auth *auth.Handler
+	// thumbs makes the thumbnails; bg tracks the runs the index starts, so tests and shutdown can wait for them.
+	thumbs *thumbs.Service
+	bg     sync.WaitGroup
 }
 
 // New returns a Server ready to route requests.
 func New(db *sql.DB, cfg config.Config, bus *events.Bus, log *slog.Logger) *Server {
+	var err error
 	env := &httpx.Env{DB: db, Cfg: cfg, Bus: bus, Log: log, Now: time.Now}
-	return &Server{Env: env, auth: auth.New(env, httpx.NewRateLimiter(10, 15*time.Minute))}
+	svc := &thumbs.Service{DB: db, Dir: cfg.ThumbDir, Log: log}
+	if cfg.B2.Bucket != "" {
+		if svc.Store, err = storage.NewS3(cfg.B2); err != nil {
+			log.Error("storage: thumbnails will only serve what is on disk", "err", err)
+			svc.Store = nil
+		}
+	}
+	return &Server{Env: env, auth: auth.New(env, httpx.NewRateLimiter(10, 15*time.Minute)), thumbs: svc}
 }
 
 // Routes returns the handler for every route: the API, /healthz and the web app served from spa,
@@ -38,6 +52,7 @@ func (s *Server) Routes(spa fs.FS) http.Handler {
 	s.auth.Routes(mux, public, admin)
 	mux.Handle("GET /api/events", admin(s.events))
 	mux.Handle("POST /api/index", admin(s.index))
+	mux.Handle("GET /api/assets/{id}/thumb/{size}", admin(s.thumb))
 
 	mux.HandleFunc("GET /healthz", s.healthz)
 	mux.Handle("/api/", public(func(http.ResponseWriter, *http.Request) error { return httpx.ErrNotFound }))
