@@ -4,10 +4,15 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"errors"
 	"image"
 	_ "image/jpeg" // registers the decoder for image.DecodeConfig
+	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -149,7 +154,7 @@ func TestRunGeneratesThumbsMarksFailuresAndDoesNotRetryThem(t *testing.T) {
 	if err := d.QueryRow(`SELECT taken_at, exif_json, mime FROM assets WHERE key LIKE '%a.jpg'`).Scan(&taken, &exif, &mime); err != nil {
 		t.Fatal(err)
 	}
-	if taken != "2024-05-17T14:30:05Z" || !bytes.Contains([]byte(exif), []byte(`"Make":"TestCam"`)) || mime != "image/jpeg" {
+	if taken != "2024-05-17T14:30:05" || !bytes.Contains([]byte(exif), []byte(`"Make":"TestCam"`)) || mime != "image/jpeg" {
 		t.Errorf("taken_at %q, exif_json %q, mime %q", taken, exif, mime)
 	}
 	if n := s.Run(context.Background()); n != 0 {
@@ -189,5 +194,126 @@ func TestGenerateAppliesTheEXIFOrientation(t *testing.T) {
 	}
 	if w, h := size(t, res.Large); w != 120 || h != 160 {
 		t.Errorf("large is %dx%d, want 120x160", w, h)
+	}
+}
+
+func TestTakenAtUsesOffsetTimeOriginalWhenThereIsOne(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "o.jpg")
+	if err := os.WriteFile(p, fixture(t, "photo.jpg"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command("exiftool", "-overwrite_original", "-OffsetTimeOriginal=-03:00", p).CombinedOutput(); err != nil { //nolint:gosec // fixed test command
+		t.Fatalf("%v: %s", err, out)
+	}
+	b, _ := os.ReadFile(p) //nolint:gosec // a temp file of this test
+	res, err := thumbs.Generate(context.Background(), bytes.NewReader(b), "image/jpeg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, off := res.TakenAt.Zone(); off != -3*3600 || res.TakenAt.Hour() != 14 {
+		t.Errorf("TakenAt = %v, want 14:30 at -03:00", res.TakenAt)
+	}
+}
+
+// brokenStore fails every download, like a bucket that cannot be reached.
+type brokenStore struct{ storage.Store }
+
+func (brokenStore) Get(context.Context, string) (io.ReadCloser, error) {
+	return nil, errors.New("bucket unreachable")
+}
+
+// failedCount returns how many assets are marked thumb_failed.
+func failedCount(t *testing.T, d *sql.DB) (n int) {
+	t.Helper()
+	if err := d.QueryRow(`SELECT COUNT(*) FROM assets WHERE thumb_failed = 1`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func TestOnlyAFileProblemMarksThumbFailed(t *testing.T) {
+	files := map[string][]byte{"2026/2026-12_Evento/a.jpg": fixture(t, "photo.jpg")}
+
+	s, d := service(t, files)
+	s.Store = brokenStore{s.Store}
+	s.Run(context.Background())
+	if n := failedCount(t, d); n != 0 {
+		t.Errorf("a storage error marked %d assets failed", n)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	s, d = service(t, files)
+	s.SetGenerate(func(ctx context.Context, r io.Reader, mime string) (thumbs.Result, error) {
+		cancel() // shutdown arrives while the tools run
+		return thumbs.Generate(ctx, r, mime)
+	})
+	s.Run(ctx)
+	if n := failedCount(t, d); n != 0 {
+		t.Errorf("a cancelled context marked %d assets failed", n)
+	}
+
+	s, d = service(t, map[string][]byte{"2026/2026-12_Evento/bad.jpg": []byte("corrupt")})
+	s.Run(context.Background())
+	if n := failedCount(t, d); n != 1 {
+		t.Fatalf("a corrupt file marked %d assets failed, want 1", n)
+	}
+	if n, err := s.RetryFailed(context.Background()); err != nil || n != 1 || failedCount(t, d) != 0 {
+		t.Errorf("RetryFailed = %d, %v; failed left: %d", n, err, failedCount(t, d))
+	}
+}
+
+func TestEnsureSharesTheSlotsAndMakesEachMissingFileOnce(t *testing.T) {
+	const day = "2026/2026-12_Evento/"
+	s, d := service(t, map[string][]byte{day + "a.jpg": fixture(t, "photo.jpg"), day + "b.jpg": fixture(t, "portrait.jpg"),
+		day + "c.arw": fixture(t, "sample.arw"), day + "d.mp4": fixture(t, "clip.mp4")})
+	var calls, now, peak atomic.Int32
+	s.SetGenerate(func(ctx context.Context, r io.Reader, mime string) (thumbs.Result, error) {
+		calls.Add(1)
+		n := now.Add(1)
+		for p := peak.Load(); n > p; p = peak.Load() {
+			if peak.CompareAndSwap(p, n) {
+				break
+			}
+		}
+		time.Sleep(100 * time.Millisecond)
+		now.Add(-1)
+		return thumbs.Generate(ctx, r, mime)
+	})
+	s.Run(context.Background())
+	if calls.Load() != 4 || peak.Load() > 2 {
+		t.Fatalf("Run: %d calls, %d at once", calls.Load(), peak.Load())
+	}
+	if err := os.RemoveAll(s.Dir); err != nil {
+		t.Fatal(err)
+	}
+	calls.Store(0)
+	peak.Store(0)
+	var wg sync.WaitGroup
+	for id := 1; id <= 4; id++ {
+		for range 3 {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				if _, err := s.Ensure(context.Background(), int64(id), "small"); err != nil {
+					t.Error(err)
+				}
+			}()
+		}
+	}
+	wg.Wait()
+	if calls.Load() != 4 || peak.Load() > 2 {
+		t.Errorf("Ensure: %d Generate calls (want 4, one per id), %d at once (want at most 2)", calls.Load(), peak.Load())
+	}
+
+	// an asset that was never made is the job's, not the request's
+	if _, err := d.Exec(`UPDATE assets SET width = NULL WHERE id = 1`); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(s.Dir); err != nil {
+		t.Fatal(err)
+	}
+	calls.Store(0)
+	if _, err := s.Ensure(context.Background(), 1, "small"); !errors.Is(err, thumbs.ErrNoThumb) || calls.Load() != 0 {
+		t.Errorf("Ensure on an asset without thumbnails = %v with %d calls, want ErrNoThumb and none", err, calls.Load())
 	}
 }

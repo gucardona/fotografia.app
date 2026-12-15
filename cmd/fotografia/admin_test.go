@@ -131,3 +131,25 @@ func TestIndexWithoutABucketFailsClearly(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+func TestIndexRetryFailedIsAcceptedAndReports(t *testing.T) {
+	fake := fakes3.New(t, "b")
+	fake.Put("2026/2026-12_Evento/a.jpg", []byte("not an image"))
+	path := filepath.Join(t.TempDir(), "f.db")
+	env := map[string]string{
+		"FOTOGRAFIA_DB_PATH": path, "FOTOGRAFIA_B2_ENDPOINT": fake.URL, "FOTOGRAFIA_B2_BUCKET": "b",
+		"FOTOGRAFIA_B2_KEY_ID": "id", "FOTOGRAFIA_B2_APP_KEY": "k",
+	}
+	for i, want := range []string{"retrying 0 failed", "retrying 1 failed"} { // the corrupt file fails on each run
+		r, w, _ := os.Pipe()
+		stdout := os.Stdout
+		os.Stdout = w
+		err := runAdmin(context.Background(), []string{"index", "--retry-failed"}, strings.NewReader(""), func(k string) string { return env[k] })
+		os.Stdout = stdout
+		_ = w.Close()
+		out, _ := io.ReadAll(r)
+		if err != nil || !strings.Contains(string(out), want) {
+			t.Fatalf("run %d: err %v, output %q, want %q", i, err, out, want)
+		}
+	}
+}

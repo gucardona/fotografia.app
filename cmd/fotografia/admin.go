@@ -25,13 +25,15 @@ func runAdmin(ctx context.Context, args []string, stdin io.Reader, getenv func(s
 	case len(args) == 1 && args[0] == "set-password":
 		return setPassword(ctx, stdin, getenv)
 	case len(args) == 1 && args[0] == "index":
-		return runIndex(ctx, getenv)
+		return runIndex(ctx, getenv, false)
+	case len(args) == 2 && args[0] == "index" && args[1] == "--retry-failed":
+		return runIndex(ctx, getenv, true)
 	}
-	return errors.New("usage: fotografia admin set-password   (the password is read from stdin)\n       fotografia admin index          (lists the bucket into the library)")
+	return errors.New("usage: fotografia admin set-password   (the password is read from stdin)\n       fotografia admin index [--retry-failed]   (lists the bucket into the library and makes the thumbnails; --retry-failed tries the failed ones again)")
 }
 
 // runIndex lists the bucket into the library, like POST /api/index, and prints what changed.
-func runIndex(ctx context.Context, getenv func(string) string) error {
+func runIndex(ctx context.Context, getenv func(string) string, retryFailed bool) error {
 	cfg, err := config.Load(getenv)
 	if err != nil {
 		return err
@@ -48,12 +50,20 @@ func runIndex(ctx context.Context, getenv func(string) string) error {
 		return err
 	}
 	defer d.Close() //nolint:errcheck // closing at exit, nothing left to do on failure
+	svc := &thumbs.Service{Store: store, DB: d, Dir: cfg.ThumbDir}
+	if retryFailed {
+		n, err := svc.RetryFailed(ctx)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("retrying %d failed thumbnails\n", n)
+	}
 	res, err := library.Index(ctx, store, d)
 	if err != nil {
 		return err
 	}
 	fmt.Printf("added %d, changed %d, hidden %d, moved %d, duplicates %d, failed %d\n", res.Added, res.Changed, res.Hidden, res.Moved, res.Duplicates, res.Failed)
-	n := (&thumbs.Service{Store: store, DB: d, Dir: cfg.ThumbDir}).Run(ctx)
+	n := svc.Run(ctx)
 	fmt.Printf("thumbnails: %d assets handled\n", n)
 	return nil
 }

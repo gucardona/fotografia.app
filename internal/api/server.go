@@ -2,6 +2,7 @@
 package api
 
 import (
+	"context"
 	"database/sql"
 	"io/fs"
 	"log/slog"
@@ -24,6 +25,8 @@ type Server struct {
 	// thumbs makes the thumbnails; bg tracks the runs the index starts, so tests and shutdown can wait for them.
 	thumbs *thumbs.Service
 	bg     sync.WaitGroup
+	ctx    context.Context // lives as long as the server; Close cancels it
+	cancel context.CancelFunc
 }
 
 // New returns a Server ready to route requests.
@@ -37,7 +40,20 @@ func New(db *sql.DB, cfg config.Config, bus *events.Bus, log *slog.Logger) *Serv
 			svc.Store = nil
 		}
 	}
-	return &Server{Env: env, auth: auth.New(env, httpx.NewRateLimiter(10, 15*time.Minute)), thumbs: svc}
+	ctx, cancel := context.WithCancel(context.Background())
+	return &Server{Env: env, auth: auth.New(env, httpx.NewRateLimiter(10, 15*time.Minute)), thumbs: svc, ctx: ctx, cancel: cancel}
+}
+
+// Close cancels the background thumbnail runs and waits up to wait for them, so tools still running at shutdown
+// are not mistaken for failures.
+func (s *Server) Close(wait time.Duration) {
+	s.cancel()
+	done := make(chan struct{})
+	go func() { s.bg.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(wait):
+	}
 }
 
 // Routes returns the handler for every route: the API, /healthz and the web app served from spa,
