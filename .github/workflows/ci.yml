@@ -26,6 +26,9 @@ jobs:
         with:
           go-version: ${{ env.GO_VERSION }}
           check-latest: true
+      # The thumbnail tests run the real tools; they fail, not skip, when a tool is missing.
+      - name: exiftool and ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y libimage-exiftool-perl ffmpeg
       - name: gofmt
         run: |
           unformatted=$(gofmt -l .)

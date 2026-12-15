@@ -65,7 +65,7 @@ Minimum permission for the deploy user to restart only this service, in `/etc/su
 deploy ALL=(root) NOPASSWD: /usr/bin/systemctl restart fotografia@production
 ```
 
-The unit is hardened: the app only writes to `/var/lib/fotografia/production`, has no root capabilities, only opens IPv4/IPv6 and local network sockets, and can only make the common system calls of services. If a later task needs `exiftool` or `ffmpeg` it says what to relax.
+The unit is hardened: the app only writes to `/var/lib/fotografia/production`, has no root capabilities, only opens IPv4/IPv6 and local network sockets, and can only make the common system calls of services. The thumbnails need two tools, which Gustavo installs once: `apt-get install -y libimage-exiftool-perl ffmpeg`. The app runs them without a shell, with a timeout of 2 minutes each, in a private directory under `$TMPDIR` (`/tmp` by default) where it copies one original at a time, so a video needs that much free space; the thumbnails are written to `thumbs/` next to the database, inside the writable directory above. Nothing in the unit needs relaxing. `fotografia admin index` also makes the pending thumbnails and waits for them; `POST /api/index` makes them in the background (on shutdown the service waits up to 5 s for them). A file that cannot be decoded is marked failed and skipped from then on; storage, disk and shutdown errors are not, and are retried by the next run. `fotografia admin index --retry-failed` clears the failed marks first and tries those files again: use it after installing a tool they needed (HEIC will probably fail on Ubuntu's ffmpeg until libheif is added). The command and the server each serialise their own runs, so running both at once repeats some work, harmlessly.
 
 ## 4. HTTPS (Caddy)
 

@@ -115,7 +115,7 @@ func Index(ctx context.Context, store storage.Store, db *sql.DB) (Result, error)
 		id := cur.id
 		switch {
 		case known:
-			_, err = db.ExecContext(ctx, `UPDATE assets SET sha256 = ?, size = ?, etag = ?, hidden = 0, thumb_failed = 0 WHERE id = ?`, sha, o.Size, o.ETag, cur.id)
+			_, err = db.ExecContext(ctx, `UPDATE assets SET sha256 = ?, size = ?, etag = ?, hidden = 0, thumb_failed = 0, width = NULL, height = NULL WHERE id = ?`, sha, o.Size, o.ETag, cur.id)
 			res.Changed++
 		case twinned:
 			var fid int64

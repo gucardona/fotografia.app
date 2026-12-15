@@ -4,6 +4,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strconv"
 	"time"
 
@@ -19,6 +20,7 @@ type Config struct {
 	Location     *time.Location
 	CookieSecure bool
 	Dev          bool
+	ThumbDir     string           // where the thumbnails are kept, next to the database
 	B2           storage.S3Config // empty when no bucket is configured
 }
 
@@ -29,6 +31,8 @@ func Load(getenv func(string) string) (Config, error) {
 		DBPath:    or(getenv("FOTOGRAFIA_DB_PATH"), "./data/fotografia.db"),
 		BackupDir: or(getenv("FOTOGRAFIA_BACKUP_DIR"), "./data/backups"),
 	}
+
+	c.ThumbDir = filepath.Join(filepath.Dir(c.DBPath), "thumbs")
 
 	keep, err := strconv.Atoi(or(getenv("FOTOGRAFIA_BACKUP_KEEP"), "14"))
 	if err != nil || keep < 1 {

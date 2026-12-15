@@ -71,7 +71,9 @@ func run(log *slog.Logger) error {
 	}()
 
 	log.Info("listening", "addr", cfg.Addr, "version", version, "db", cfg.DBPath)
-	if err := httpSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+	err = httpSrv.ListenAndServe()
+	srv.Close(5 * time.Second) // let the thumbnail runs stop before the database closes
+	if err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
 	return nil

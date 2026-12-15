@@ -149,12 +149,18 @@ func TestIndexReadsAgainWhenTheETagChanges(t *testing.T) {
 	fake, st, d := setup(t)
 	fake.Put(_day+"a.jpg", []byte("v1"))
 	run(t, st, d)
+	if _, err := d.Exec(`UPDATE assets SET width = 5, height = 5`); err != nil { // as if its thumbnail was made
+		t.Fatal(err)
+	}
 	fake.Put(_day+"a.jpg", []byte("version two"))
 	if r := run(t, st, d); r.Changed != 1 || r.Added != 0 {
 		t.Fatalf("run = %+v, want 1 changed", r)
 	}
 	if got := one(t, d, `SELECT sha256 || size FROM assets`); got != sum("version two")+"11" {
 		t.Errorf("sha256 and size = %q", got)
+	}
+	if got := one(t, d, `SELECT COUNT(*) FROM assets WHERE width IS NULL`); got != "1" {
+		t.Errorf("a changed asset keeps its old dimensions, so its thumbnail is never made again")
 	}
 }
 

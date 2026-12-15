@@ -54,7 +54,7 @@ func NewWith(t *testing.T, tweak func(*config.Config)) *App {
 		t.Fatal(err)
 	}
 	loc, _ := time.LoadLocation("America/Sao_Paulo")
-	cfg := config.Config{Location: loc, CookieSecure: false, BackupDir: filepath.Join(testutil.TempDir(t), "backups"), BackupKeep: 3}
+	cfg := config.Config{Location: loc, CookieSecure: false, BackupDir: filepath.Join(testutil.TempDir(t), "backups"), BackupKeep: 3, ThumbDir: filepath.Join(testutil.TempDir(t), "thumbs")}
 	if tweak != nil {
 		tweak(&cfg)
 	}
@@ -62,7 +62,7 @@ func NewWith(t *testing.T, tweak func(*config.Config)) *App {
 	s := api.New(d, cfg, events.New(), log)
 	spa := fstest.MapFS{"index.html": {Data: []byte("<!doctype html><title>spa</title>")}}
 	srv := httptest.NewServer(s.Routes(spa))
-	t.Cleanup(func() { srv.Close(); _ = d.Close() })
+	t.Cleanup(func() { s.WaitThumbs(); srv.Close(); _ = d.Close() })
 	return &App{t: t, srv: srv, s: s}
 }
 
