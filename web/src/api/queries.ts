@@ -1,9 +1,26 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { api } from "./client";
-import type { Me } from "./types";
+import type { Album, AssetDetail, AssetPage, FolderNode, Me } from "./types";
 
 export const useMe = () => useQuery({ queryKey: ["me"], queryFn: () => api.get<Me>("/me"), staleTime: 60_000 });
+
+export const useFolders = () => useQuery({ queryKey: ["folders"], queryFn: () => api.get<FolderNode[]>("/folders") });
+
+/** The assets of a folder (and the folders under it), a page at a time; the cursor is the server's. */
+export const useFolderAssets = (id: number) =>
+  useInfiniteQuery({
+    queryKey: ["folder-assets", id],
+    initialPageParam: "",
+    queryFn: ({ pageParam }) => api.get<AssetPage>(`/folders/${id}/assets?cursor=${encodeURIComponent(pageParam)}`),
+    getNextPageParam: (p) => p.next_cursor ?? undefined,
+  });
+
+export const useAsset = (id: number) => useQuery({ queryKey: ["asset", id], queryFn: () => api.get<AssetDetail>(`/assets/${id}`) });
+
+export const useAlbums = () => useQuery({ queryKey: ["albums"], queryFn: () => api.get<Album[]>("/albums") });
+
+export const useAlbumAssets = (id: number) => useQuery({ queryKey: ["album-assets", id], queryFn: () => api.get<AssetPage>(`/albums/${id}/assets`) });
 
 /**
  * Keeps every tab in sync: one stream per signed-in user tells it when anything they can see changed

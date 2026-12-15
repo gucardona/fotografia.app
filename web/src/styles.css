@@ -141,3 +141,44 @@ dialog.sheet[open] { animation: rise 0.18s ease-out; }
 @media (min-width: 900px) { dialog .toast-region { right: 454px; } }
 /* while a sheet is open the page's own message would show dimmed under it, next to the sheet's: only the sheet's shows */
 :has(dialog[open]) > .toast-region { visibility: hidden; }
+
+/* ---------- gallery: folders, day grids, viewer ---------- */
+.section-title { margin: 24px 4px 8px; font-size: 14px; font-weight: 600; color: var(--muted); }
+.loose { margin-top: 24px; }
+a.list-row { text-decoration: none; }
+.sheet-title { margin: 0; font-size: 20px; font-weight: 700; letter-spacing: -0.02em; }
+.list-row .lr-icon:has(img) { padding: 0; overflow: hidden; }
+.lr-icon img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.side-upload { margin: 0 10px 10px; }
+
+.day { margin: 24px 4px 8px; font-size: 15px; font-weight: 600; }
+.tiles { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 4px; }
+@media (min-width: 900px) { .tiles { grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); } }
+.tile { position: relative; display: block; width: 100%; aspect-ratio: 1; padding: 0; border: 0; border-radius: 6px; overflow: hidden; background: var(--line); }
+.tile img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.tile-mark { position: absolute; right: 6px; bottom: 4px; color: #fff; font-size: 14px; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.7); }
+
+/* the viewer: a dark stage with the photo, and the panel under it (beside it on a desktop) */
+dialog.viewer { border: 0; padding: 0; margin: 0; inset: 0; width: 100vw; max-width: none; height: 100vh; height: 100dvh; max-height: none; overflow: auto; background: var(--paper); color: var(--ink); }
+dialog.viewer::backdrop { background: var(--scrim); }
+.viewer-stage { position: relative; display: grid; place-items: center; height: 62vh; height: 62dvh; background: #0F1113; }
+.viewer-stage > img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.viewer-close { position: absolute; top: calc(12px + env(safe-area-inset-top)); left: 12px; z-index: 1; }
+.viewer-nav { position: absolute; top: 50%; transform: translateY(-50%); font-size: 26px; line-height: 1; }
+.viewer-nav.prev { left: 12px; }
+.viewer-nav.next { right: 12px; }
+.viewer-stage .icon-btn { background: color-mix(in srgb, #0F1113 60%, transparent); border-color: #ffffff40; color: #fff; }
+.viewer-stage .icon-btn:disabled { opacity: 0.3; cursor: default; }
+.viewer-panel { padding: 16px 16px calc(24px + env(safe-area-inset-bottom)); display: grid; gap: 12px; align-content: start; }
+.viewer-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.viewer-actions .btn { text-decoration: none; display: inline-flex; align-items: center; min-height: 44px; }
+.viewer-actions .btn[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+.shot { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0; font-weight: 600; }
+.viewer-panel p { margin: 0; }
+.viewer-panel .lr-label { flex: none; }
+.viewer-panel .lr-value { flex: 1; overflow-wrap: anywhere; }
+@media (min-width: 900px) {
+  dialog.viewer[open] { display: grid; grid-template-columns: 1fr 360px; }
+  .viewer-stage { height: 100vh; height: 100dvh; }
+  .viewer-panel { overflow: auto; padding: 24px; }
+}

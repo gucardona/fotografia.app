@@ -1,12 +1,12 @@
 import { PageBar } from "../app/PageBar";
 
-/** A destination that is in the navigation but not built yet. */
-export function Soon({ title }: { title: string }) {
+/** A destination that is in the navigation but not built yet: says what it will hold. */
+export function Soon({ title, text }: { title: string; text: string }) {
   return (
     <>
       <PageBar title={title} />
       <div className="empty">
-        <p>Em breve.</p>
+        <p>{text}</p>
       </div>
     </>
   );

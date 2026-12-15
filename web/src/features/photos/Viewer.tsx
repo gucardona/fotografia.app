@@ -1,0 +1,128 @@
+import { useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
+import { api } from "../../api/client";
+import { useAlbums, useAsset } from "../../api/queries";
+import type { AssetDetail, AssetItem } from "../../api/types";
+import { useAction } from "../../hooks/useAction";
+import { dayLabel, prettyFolder } from "../../lib/format";
+import { ListGroup, ListRow } from "../../ui/ListGroup";
+import { Sheet } from "../../ui/Sheet";
+import { useToast } from "../../ui/Toast";
+import { Thumb } from "./PhotoGrid";
+
+/**
+ * A photo at full size in a modal dialog (focus trap, Esc, and focus back to the thumbnail it came from, all native):
+ * previous and next in the list it was opened from, the favorite mark, the download, the albums, and what the camera
+ * recorded. A video shows its frame and the download, nothing more. `onMore` asks the list for its next page.
+ */
+export function Viewer({ assets, id, onSelect, onClose, onMore }: {
+  assets: AssetItem[];
+  id: number;
+  onSelect: (id: number) => void;
+  onClose: () => void;
+  onMore?: () => void;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const [albumsOpen, setAlbumsOpen] = useState(false);
+  const i = assets.findIndex((a) => a.id === id);
+  const item = assets[i];
+  const prev = assets[i - 1];
+  const next = assets[i + 1];
+  const { data: d } = useAsset(id);
+
+  useEffect(() => {
+    const dlg = ref.current;
+    if (!dlg) return;
+    if (!dlg.open) dlg.showModal();
+    return () => { if (dlg.open) dlg.close(); };
+  }, []);
+  useEffect(() => { if (onMore && i >= assets.length - 3) onMore(); }, [i, assets.length, onMore]);
+
+  // on the document, not the dialog: a button that turns disabled (the last photo's "next") drops the focus to the body
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "ArrowLeft" && prev) onSelect(prev.id);
+      if (e.key === "ArrowRight" && next) onSelect(next.id);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [prev, next, onSelect]);
+
+  return (
+    <dialog ref={ref} className="viewer" aria-label={item?.name ?? d?.name ?? "Foto"} onClose={onClose}>
+      <div className="viewer-stage">
+        <button type="button" className="icon-btn viewer-close" aria-label="Fechar" onClick={() => ref.current?.close()}>✕</button>
+        <button type="button" className="icon-btn viewer-nav prev" aria-label="Foto anterior" disabled={!prev} onClick={() => prev && onSelect(prev.id)}>‹</button>
+        <Thumb asset={{ id, name: item?.name ?? d?.name ?? "" }} size="large" />
+        <button type="button" className="icon-btn viewer-nav next" aria-label="Próxima foto" disabled={!next} onClick={() => next && onSelect(next.id)}>›</button>
+      </div>
+      <div className="viewer-panel">
+        {d ? <Panel d={d} onAlbums={() => setAlbumsOpen(true)} /> : <div className="skeleton" />}
+      </div>
+      <AlbumSheet open={albumsOpen} onClose={() => setAlbumsOpen(false)} assetId={id} />
+    </dialog>
+  );
+}
+
+/** Favorite, download, albums and the camera data of one asset. */
+function Panel({ d, onAlbums }: { d: AssetDetail; onAlbums: () => void }) {
+  const qc = useQueryClient();
+  const { run, error } = useAction();
+  const toggle = () => run(async () => {
+    qc.setQueryData(["asset", d.id], await api.patch<AssetDetail>(`/assets/${d.id}`, { favorite: !d.favorite }));
+    void qc.invalidateQueries({ queryKey: ["folder-assets"] });
+    void qc.invalidateQueries({ queryKey: ["album-assets"] });
+  });
+  const when = d.taken_at ? `${dayLabel(d.taken_at)}, ${d.taken_at.slice(11, 16)}` : "";
+  const shot = [d.iso && `ISO ${d.iso}`, d.aperture && `f/${d.aperture}`, d.shutter && `${d.shutter} s`, d.focal_length];
+  return (
+    <>
+      <div className="viewer-actions">
+        <button type="button" className="btn ghost" aria-pressed={d.favorite} onClick={() => void toggle()}><span aria-hidden="true">{d.favorite ? "♥ " : "♡ "}</span>Favorita</button>
+        <a className="btn ghost" href={`/api/assets/${d.id}/download`}>Baixar original</a>
+        <button type="button" className="btn ghost" onClick={onAlbums}>Adicionar a um álbum</button>
+      </div>
+      {error && <p className="error" role="alert">{error}</p>}
+      {d.kind === "video" && <p className="muted">Vídeo: baixe o arquivo para assistir.</p>}
+      <p className="shot">{shot.filter(Boolean).map((t) => <span key={String(t)}>{t}</span>)}</p>
+      <ListGroup>
+        {d.camera && <ListRow label="Câmera" value={d.camera} />}
+        {d.lens && <ListRow label="Lente" value={d.lens} />}
+        {!!d.width && !!d.height && <ListRow label="Dimensões" value={`${d.width} × ${d.height}`} />}
+        {when && <ListRow label="Tirada em" value={when} />}
+        <ListRow label="Pasta" value={d.folder_path.split("/").slice(1).map(prettyFolder).join(" · ")} />
+        {d.has_location && <ListRow label="Tem localização" />}
+      </ListGroup>
+    </>
+  );
+}
+
+/** The sheet that lists the albums to put the photo in. */
+function AlbumSheet({ open, onClose, assetId }: { open: boolean; onClose: () => void; assetId: number }) {
+  const albums = useAlbums();
+  const qc = useQueryClient();
+  const toast = useToast();
+  const { run, error } = useAction();
+  const add = (id: number, name: string) => run(async () => {
+    await api.post(`/albums/${id}/assets`, { asset_id: assetId });
+    void qc.invalidateQueries({ queryKey: ["albums"] });
+    void qc.invalidateQueries({ queryKey: ["album-assets"] });
+    toast(`Foto adicionada a ${name}`);
+    onClose();
+  });
+  return (
+    <Sheet open={open} onClose={onClose} label="Adicionar a um álbum">
+      <div className="sheet-head">
+        <h2 className="sheet-title">Adicionar a um álbum</h2>
+        <button type="button" className="icon-btn" aria-label="Fechar" onClick={onClose}>✕</button>
+      </div>
+      {error && <p className="error" role="alert">{error}</p>}
+      {albums.data?.length === 0 && <p className="muted">Você ainda não tem álbuns. Crie um em Álbuns.</p>}
+      {!!albums.data?.length && (
+        <ListGroup>
+          {albums.data.map((a) => <ListRow key={a.id} label={a.name} value={a.count} onClick={() => void add(a.id, a.name)} chevron />)}
+        </ListGroup>
+      )}
+    </Sheet>
+  );
+}
