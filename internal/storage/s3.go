@@ -2,6 +2,7 @@ package storage
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/url"
@@ -69,6 +70,18 @@ func (s *S3Store) List(ctx context.Context, prefix string, fn func(Object) error
 	return nil
 }
 
+// Stat implements Store.
+func (s *S3Store) Stat(ctx context.Context, key string) (Object, error) {
+	out, err := s.c.HeadObject(ctx, &s3.HeadObjectInput{Bucket: &s.bucket, Key: &key})
+	var nf *types.NotFound
+	if errors.As(err, &nf) {
+		return Object{}, ErrNotFound
+	} else if err != nil {
+		return Object{}, err
+	}
+	return Object{Key: key, Size: aws.ToInt64(out.ContentLength), ETag: strings.Trim(aws.ToString(out.ETag), `"`), Modified: aws.ToTime(out.LastModified)}, nil
+}
+
 // Get implements Store.
 func (s *S3Store) Get(ctx context.Context, key string) (io.ReadCloser, error) {
 	out, err := s.c.GetObject(ctx, &s3.GetObjectInput{Bucket: &s.bucket, Key: &key})
@@ -133,9 +146,32 @@ func (s *S3Store) CompleteMultipart(ctx context.Context, key, uploadID string, p
 	return err
 }
 
+// ListParts implements Store.
+func (s *S3Store) ListParts(ctx context.Context, key, uploadID string) ([]Part, error) {
+	var out []Part
+	p := s3.NewListPartsPaginator(s.c, &s3.ListPartsInput{Bucket: &s.bucket, Key: &key, UploadId: &uploadID})
+	for p.HasMorePages() {
+		page, err := p.NextPage(ctx)
+		var nu *types.NoSuchUpload
+		if errors.As(err, &nu) {
+			return nil, ErrNotFound
+		} else if err != nil {
+			return nil, err
+		}
+		for _, pt := range page.Parts {
+			out = append(out, Part{Number: int(aws.ToInt32(pt.PartNumber)), ETag: aws.ToString(pt.ETag)})
+		}
+	}
+	return out, nil
+}
+
 // AbortMultipart implements Store.
 func (s *S3Store) AbortMultipart(ctx context.Context, key, uploadID string) error {
 	_, err := s.c.AbortMultipartUpload(ctx, &s3.AbortMultipartUploadInput{Bucket: &s.bucket, Key: &key, UploadId: &uploadID})
+	var nu *types.NoSuchUpload
+	if errors.As(err, &nu) { // already gone: the goal is met
+		return nil
+	}
 	return err
 }
 

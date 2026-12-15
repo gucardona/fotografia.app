@@ -3,6 +3,7 @@ package storage
 
 import (
 	"context"
+	"errors"
 	"io"
 	"time"
 )
@@ -14,6 +15,9 @@ type Object struct {
 	ETag     string
 	Modified time.Time
 }
+
+// ErrNotFound is what Stat and ListParts return for a key or an upload that does not exist.
+var ErrNotFound = errors.New("storage: not found")
 
 // Part is one uploaded part of a multipart upload, as CompleteMultipart needs it.
 type Part struct {
@@ -32,6 +36,8 @@ type Unfinished struct {
 type Store interface {
 	// List calls fn for every key under prefix, in key order, and stops at the first error fn returns.
 	List(ctx context.Context, prefix string, fn func(Object) error) error
+	// Stat reports the object's size and ETag without reading it, or ErrNotFound.
+	Stat(ctx context.Context, key string) (Object, error)
 	// Get opens the object's bytes; the caller closes them.
 	Get(ctx context.Context, key string) (io.ReadCloser, error)
 	// Copy copies the object server-side.
@@ -46,6 +52,8 @@ type Store interface {
 	PresignPart(ctx context.Context, key, uploadID string, part int, ttl time.Duration) (string, error)
 	// CompleteMultipart joins the parts into the object.
 	CompleteMultipart(ctx context.Context, key, uploadID string, parts []Part) error
+	// ListParts lists the parts already uploaded to a multipart upload, or ErrNotFound when it no longer exists.
+	ListParts(ctx context.Context, key, uploadID string) ([]Part, error)
 	// AbortMultipart discards an upload and its parts.
 	AbortMultipart(ctx context.Context, key, uploadID string) error
 	// ListUnfinished lists every multipart upload still open in the bucket.

@@ -8,6 +8,7 @@ import (
 	"encoding/xml"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -30,6 +31,7 @@ type Server struct {
 	mu      sync.Mutex
 	objects map[string][]byte
 	uploads map[string]*upload // by upload id
+	nextUp  int
 	srv     *httptest.Server
 }
 
@@ -43,11 +45,26 @@ type upload struct {
 // New starts a fake server holding an empty bucket and stops it when the test ends.
 func New(t *testing.T, bucket string) *Server {
 	t.Helper()
-	s := &Server{Bucket: bucket, objects: map[string][]byte{}, uploads: map[string]*upload{}}
-	s.srv = httptest.NewServer(http.HandlerFunc(s.serve))
-	s.URL = s.srv.URL
+	s, err := Start(bucket, "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(s.srv.Close)
 	return s
+}
+
+// Start serves an empty bucket on addr until the process ends. The e2e tests run it as a separate program.
+func Start(bucket, addr string) (*Server, error) {
+	l, err := net.Listen("tcp", addr)
+	if err != nil {
+		return nil, err
+	}
+	s := &Server{Bucket: bucket, objects: map[string][]byte{}, uploads: map[string]*upload{}}
+	s.srv = httptest.NewUnstartedServer(http.HandlerFunc(s.serve))
+	s.srv.Listener = l
+	s.srv.Start()
+	s.URL = s.srv.URL
+	return s, nil
 }
 
 // Put stores data at key, replacing any object there.
@@ -85,7 +102,24 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	path := strings.TrimPrefix(r.URL.Path, "/"+s.Bucket)
 	key := strings.TrimPrefix(path, "/")
 	q := r.URL.Query()
+	// permissive CORS, as the bucket's rule will be: browsers PUT parts from the app's origin and read the ETag
+	w.Header().Set("Access-Control-Allow-Origin", "*")
+	w.Header().Set("Access-Control-Expose-Headers", "ETag")
 	switch {
+	case r.Method == http.MethodOptions:
+		w.Header().Set("Access-Control-Allow-Methods", "GET, PUT, HEAD")
+		w.Header().Set("Access-Control-Allow-Headers", "*")
+		w.WriteHeader(http.StatusNoContent)
+	case r.Method == http.MethodHead:
+		data, ok := s.objects[key]
+		if !ok {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		w.Header().Set("ETag", etag(data))
+		w.Header().Set("Content-Length", strconv.Itoa(len(data)))
+	case r.Method == http.MethodGet && q.Has("uploadId"):
+		s.listParts(w, q.Get("uploadId"))
 	case r.Method == http.MethodGet && key == "" && q.Has("uploads"):
 		s.listUploads(w)
 	case r.Method == http.MethodGet && key == "":
@@ -125,7 +159,8 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		delete(s.objects, key)
 		w.WriteHeader(http.StatusNoContent)
 	case r.Method == http.MethodPost && q.Has("uploads"):
-		id := fmt.Sprintf("up-%d", len(s.uploads)+1)
+		s.nextUp++
+		id := fmt.Sprintf("up-%d", s.nextUp)
 		s.uploads[id] = &upload{key: key, initiated: time.Now().UTC(), parts: map[int][]byte{}}
 		_, _ = fmt.Fprintf(w, `<InitiateMultipartUploadResult><UploadId>%s</UploadId></InitiateMultipartUploadResult>`, id)
 	case r.Method == http.MethodPost && q.Has("uploadId"):
@@ -180,6 +215,30 @@ func (s *Server) listUploads(w http.ResponseWriter) {
 	for id, u := range s.uploads {
 		out.Upload = append(out.Upload, item{u.key, id, u.initiated.Format(time.RFC3339)})
 	}
+	w.Header().Set("Content-Type", "application/xml")
+	_ = xml.NewEncoder(w).Encode(out)
+}
+
+// listParts writes the parts uploaded so far, or NoSuchUpload.
+func (s *Server) listParts(w http.ResponseWriter, id string) {
+	u := s.uploads[id]
+	if u == nil {
+		http.Error(w, `<Error><Code>NoSuchUpload</Code></Error>`, http.StatusNotFound)
+		return
+	}
+	type part struct {
+		PartNumber int
+		ETag       string
+		Size       int
+	}
+	out := struct {
+		XMLName xml.Name `xml:"ListPartsResult"`
+		Part    []part
+	}{}
+	for n, data := range u.parts {
+		out.Part = append(out.Part, part{n, etag(data), len(data)})
+	}
+	sort.Slice(out.Part, func(i, j int) bool { return out.Part[i].PartNumber < out.Part[j].PartNumber })
 	w.Header().Set("Content-Type", "application/xml")
 	_ = xml.NewEncoder(w).Encode(out)
 }
