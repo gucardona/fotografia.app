@@ -19,7 +19,7 @@ Run `rclone config`, then:
 1. `n` (new remote), name `b2` (the script's default is `b2:gustavo-fotos`).
 2. Storage type: `s3`. Provider: `Other`.
 3. Credentials: choose "enter in the next step"; paste the key id as the access key id and the key as the secret.
-4. Region: leave empty. Endpoint: `s3.us-east-005.backblazeb2.com`. Leave the rest at the defaults and confirm.
+4. Region: leave empty. Endpoint: `s3.us-east-005.backblazeb2.com`. Leave the rest at the defaults, except: in the advanced options set `no_check_bucket = true` (precaution: a key limited to one bucket may get a 403 on rclone's create-bucket check). Confirm.
 5. Check: `rclone lsd b2:` lists the bucket (or `rclone ls b2:gustavo-fotos --max-depth 1`). An access error here means a missing capability (see Troubleshooting).
 
 The config lives in `%APPDATA%\rclone\rclone.conf`. It holds the key: do not copy it anywhere shared.
@@ -32,7 +32,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\path\to\sync.ps1 -Dry
 
 It runs `rclone copy --dry-run` both ways and changes nothing. Read the log (section 8): each `NOTICE: <file>: Skipped copy as --dry-run is set` line is a file a real run would copy. Expect, on the first run, every file of the old bucket to come down to the SSD and every local file missing from the bucket to go up. Check that the counts are plausible and that no junk (`Thumbs.db`, catalogs) shows up. When it looks right, run it again without `-DryRun`. The first real run can take hours; it resumes where it stopped if interrupted.
 
-Parameters: `-Local` (default `D:\Fotos`), `-Remote` (default `b2:gustavo-fotos`), `-LogDir` (default `%LOCALAPPDATA%\fotografia-sync\logs`), `-DryRun`.
+Parameters: `-Local` (default `D:\Fotos`), `-Remote` (default `b2:gustavo-fotos`), `-LogDir` (default `%LOCALAPPDATA%\fotografia-sync\logs`), `-BackupDir` (default `D:\Fotos-sync-backup\<date>`, always outside `-Local`; where the download moves a PC file aside when a newer bucket copy replaces it), `-DryRun`.
 
 ## 5. Task Scheduler ("Agendador de Tarefas")
 
@@ -43,6 +43,8 @@ Create a task (not "basic"):
 - Actions: program `powershell.exe`, arguments `-NoProfile -ExecutionPolicy Bypass -File "C:\path\to\sync.ps1"`.
 - Conditions: tick "Iniciar somente se estiver na energia CA" if the PC is a laptop (it is fine to leave it off on a desktop).
 - Settings: tick "Executar a tarefa assim que possível após uma inicialização agendada ser perdida" (a PC that was off at the hour). "Não iniciar uma nova instância" stays on; the script also has its own lock, so two runs never overlap.
+
+`-ExecutionPolicy Bypass` applies to this one process only, because the script is unsigned. Keep `sync.ps1` in a folder only Gustavo can write to, since anything that can edit it runs as him.
 
 Right click the task, "Executar", to test it.
 
@@ -55,13 +57,14 @@ Keep the Lightroom catalog (`.lrcat`) and its previews outside `D:\Fotos` (for e
 ## 7. What the sync does not do
 
 - No deletes, renames or moves are carried across. A rename or move on the PC creates a new key in the bucket (the app's index sees the same content at a new key and calls it a move); the old key stays until Gustavo deletes it in the app.
-- Deleting takes two steps, by design: in the app (Lixeira, then purge after 30 days) and in Lightroom or Explorer. If a file is purged in the app but still on the PC, the next sync uploads it again; the index finds its hash among the purged ones and puts it straight into the Lixeira, not the gallery. So delete it on the PC too.
-- The same key edited on both sides (a re-exported JPEG): the newer one wins, and the older one stays as a version in B2 (the bucket keeps all versions).
+- Deleting needs both sides, in this order: delete in the app and use "Excluir agora" (purge now) BEFORE the next run, then delete on the PC too (pause the scheduled task meanwhile if needed). A file deleted or renamed in Explorer or Lightroom comes back on the next download, and a rename leaves both names on the PC. A file purged in the app but still on the PC is uploaded again, the index puts it straight into the Lixeira, and after 30 days it is purged again: an endless loop that adds a bucket version each time. Delete it on the PC to break it.
+- A folder move or rename in the app is undone by the next sync (the PC still has the old folder and uploads it back, and the new one is downloaded) unless the same folder is renamed on the PC before the next run.
+- The same file edited on both sides (a re-exported JPEG): the newer one wins. If the bucket copy is newer, the download moves the PC file into `-BackupDir` (`D:\Fotos-sync-backup\<date>`) before replacing it. If the PC copy is newer, the upload overwrites the key and B2 keeps the old one as a version. Lightroom must not have the file open at that moment. After the first real run, look in the backup folder and empty it by hand when you are sure; the sync never does.
 - Case: Windows treats `Foo` and `foo` as the same name, the bucket does not, and the app refuses upload keys that differ only in case. The script has no case option, so do not create names on the PC that differ only in case. Known gap.
 
 ## 8. Logs
 
-`%LOCALAPPDATA%\fotografia-sync\logs\sync-YYYY-MM-DD.log`, one file a day with both directions. Look for `ERROR` lines and the closing `Transferred:` summary. The script's own lines (also shown in the Task Scheduler history) say `done: upload=0 download=0`; non-zero is the rclone exit code, and the task's "Last Run Result" shows the worst one.
+`%LOCALAPPDATA%\fotografia-sync\logs\sync-YYYY-MM-DD.log`, one file a day with both directions. Look for `ERROR` lines and the closing `Transferred:` summary. The script's own lines (errors, "is empty", "Another sync is running", `done:`) are appended to the same file, so they are there even when the task runs unattended. They say `done: upload=0 download=0`; non-zero is the rclone exit code, and the task's "Last Run Result" shows the worst one.
 
 ## 9. Check that it works
 
@@ -76,4 +79,3 @@ Keep the Lightroom catalog (`.lrcat`) and its previews outside `D:\Fotos` (for e
 - "is empty" or "does not exist": the SSD is not mounted or the drive letter changed. Fix the letter or pass `-Local`.
 - Locked or in-use files: they are skipped (`--min-age 2m` covers most) and picked up on the next run. Close Lightroom's export if it persists.
 - "Another sync is running": a previous run is still going; large first runs can take a while.
-- `Refused: extra argument`: `-ExtraArgs` rejects anything with delete, sync, move, purge, cleanup, rmdir, dedupe or rename in it. That is on purpose.

@@ -33,7 +33,7 @@ Gustavo walks through this once on the real system (real bucket, real VPS), afte
 
 ## Move
 
-- [ ] Move a folder to a new name: the right keys in B2 and no leftovers (look in the B2 console). Real. CI: e2e "moves a folder to a new name ...", `TestMoveFolderCopiesVerifiesUpdatesThenDeletes`.
+- [ ] Move a folder to a new name: the right keys in B2 and no leftovers (look in the B2 console). Then rename the same folder on the PC before the next sync run, or the sync undoes the move. Real. CI: e2e "moves a folder to a new name ...", `TestMoveFolderCopiesVerifiesUpdatesThenDeletes`.
 
 ## Sharing
 
@@ -51,6 +51,7 @@ Gustavo walks through this once on the real system (real bucket, real VPS), afte
 ## Purge
 
 - [ ] An item trashed for more than 30 days is purged by the daily job and its object leaves the bucket (older versions stay). Real, or check the logic with CI: `TestPurgeRemovesOnlyWhatHasBeenTrashedFor30Days`.
+- [ ] Delete order: delete a test photo in the app, "Excluir agora" BEFORE the next run, delete it on the PC too, run the sync: it does not come back. (If left on the PC, it returns to the Lixeira and loops every 30 days: [sync.md](sync.md) section 7.)
 - [ ] A purged photo still on the PC comes back with the sync and lands in the Lixeira. CI: `TestIndexSendsAPurgedHashStraightToTheTrash`; the PC side is real.
 
 ## Sync
