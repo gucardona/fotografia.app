@@ -322,7 +322,7 @@ func TestEnsureSharesTheSlotsAndMakesEachMissingFileOnce(t *testing.T) {
 // gpsOf lists the GPS tags exiftool finds in a JPEG, in every group.
 func gpsOf(t *testing.T, jpg []byte) string {
 	t.Helper()
-	cmd := exec.Command("exiftool", "-a", "-G1", "-s", "-gps*", "-") //nolint:gosec // fixed argv in a test
+	cmd := exec.Command("exiftool", "-a", "-G1", "-s", "-gps*", "-LocationCreated*", "-LocationShown*", "-") //nolint:gosec // fixed argv in a test
 	cmd.Stdin = bytes.NewReader(jpg)
 	out, err := cmd.Output()
 	if err != nil {
@@ -338,15 +338,17 @@ func TestStripGPSRemovesExifAndXMPPositionAndKeepsThePicture(t *testing.T) {
 	if err := os.WriteFile(p, fixture(t, "photo.jpg"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if out, err := exec.Command("exiftool", "-q", "-overwrite_original", "-xmp-exif:GPSLatitude=-23.5", "-xmp-exif:GPSLongitude=-46.6", p).CombinedOutput(); err != nil { //nolint:gosec // fixed argv in a test
+	if out, err := exec.Command( //nolint:gosec // fixed argv in a test
+		"exiftool", "-q", "-overwrite_original", "-xmp-exif:GPSLatitude=-23.5", "-xmp-exif:GPSLongitude=-46.6",
+		"-XMP-iptcExt:LocationCreated={GPSLatitude=-23.5,GPSLongitude=-46.6}", "-XMP-iptcExt:LocationShown={GPSLatitude=-22.5,GPSLongitude=-45.6}", p).CombinedOutput(); err != nil { //nolint:gosec // fixed argv in a test
 		t.Fatalf("%v: %s", err, out)
 	}
 	withGPS, _ := os.ReadFile(p) //nolint:gosec // a file of this test
-	if got := gpsOf(t, withGPS); !strings.Contains(got, "[GPS]") || !strings.Contains(got, "[XMP-exif]") {
-		t.Fatalf("the fixture should carry both EXIF and XMP GPS:\n%s", got)
+	if got := gpsOf(t, withGPS); !strings.Contains(got, "[GPS]") || !strings.Contains(got, "[XMP-exif]") || !strings.Contains(got, "LocationCreatedGPS") || !strings.Contains(got, "LocationShownGPS") {
+		t.Fatalf("the fixture should carry EXIF GPS, XMP GPS and the iptcExt locations:\n%s", got)
 	}
 	var clean []byte
-	err := (&thumbs.Service{}).StripGPS(context.Background(), bytes.NewReader(withGPS), func(f *os.File, size int64) error {
+	err := (&thumbs.Service{}).StripGPS(context.Background(), opener(bytes.NewReader(withGPS)), func(f *os.File, size int64) error {
 		var err error
 		clean, err = io.ReadAll(f)
 		if int64(len(clean)) != size {
@@ -363,7 +365,7 @@ func TestStripGPSRemovesExifAndXMPPositionAndKeepsThePicture(t *testing.T) {
 	if w, h := size(t, clean); w == 0 || h == 0 {
 		t.Error("the stripped file is not a picture")
 	}
-	if err := (&thumbs.Service{}).StripGPS(context.Background(), strings.NewReader("not a jpeg"), func(*os.File, int64) error { t.Error("use ran after a failure"); return nil }); err == nil {
+	if err := (&thumbs.Service{}).StripGPS(context.Background(), opener(strings.NewReader("not a jpeg")), func(*os.File, int64) error { t.Error("use ran after a failure"); return nil }); err == nil {
 		t.Error("a file exiftool rejects must be an error, never served as it is")
 	}
 }
@@ -385,5 +387,39 @@ func TestThumbnailsCarryNoGPS(t *testing.T) {
 	}
 	if got := gpsOf(t, raw.Large); got != "" {
 		t.Errorf("RAW preview carries GPS:\n%s", got)
+	}
+}
+
+func opener(r io.Reader) func() (io.ReadCloser, error) {
+	return func() (io.ReadCloser, error) { return io.NopCloser(r), nil }
+}
+
+// A visitor who reads slowly, or not at all, must not hold the thumbnail workers: the slot is free while use runs.
+func TestStripGPSReleasesTheWorkerSlotBeforeStreaming(t *testing.T) {
+	svc := &thumbs.Service{}
+	jpg := fixture(t, "photo.jpg")
+	release := make(chan struct{})
+	var inside atomic.Int32
+	var wg sync.WaitGroup
+	for range 4 { // twice the number of workers
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_ = svc.StripGPS(context.Background(), opener(bytes.NewReader(jpg)), func(*os.File, int64) error {
+				inside.Add(1)
+				<-release // a stalled client
+				return nil
+			})
+		}()
+	}
+	deadline := time.Now().Add(20 * time.Second)
+	for inside.Load() < 4 && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	got := inside.Load()
+	close(release)
+	wg.Wait()
+	if got != 4 {
+		t.Errorf("only %d of 4 reached use: stalled streams are holding the worker slots", got)
 	}
 }
