@@ -148,7 +148,7 @@ func TestRoutesNeedTheSessionExceptLogin(t *testing.T) {
 	app := apitest.New(t)
 	app.AddAdmin()
 	anon := app.Anon()
-	for _, r := range [][2]string{{"GET", "/api/me"}, {"DELETE", "/api/session"}, {"GET", "/api/events"}, {"POST", "/api/index"}, {"GET", "/api/assets/1/thumb/small"},
+	for _, r := range [][2]string{{"GET", "/api/me"}, {"DELETE", "/api/session"}, {"GET", "/api/events"}, {"POST", "/api/index"}, {"GET", "/api/settings/status"}, {"GET", "/api/assets/1/thumb/small"},
 		{"GET", "/api/folders"}, {"GET", "/api/folders/1/assets"}, {"PATCH", "/api/folders/1"}, {"GET", "/api/assets/1"}, {"PATCH", "/api/assets/1"}, {"GET", "/api/assets/1/download"},
 		{"GET", "/api/albums"}, {"POST", "/api/albums"}, {"PATCH", "/api/albums/1"}, {"DELETE", "/api/albums/1"},
 		{"GET", "/api/albums/1/assets"}, {"POST", "/api/albums/1/assets"}, {"DELETE", "/api/albums/1/assets/1"},
