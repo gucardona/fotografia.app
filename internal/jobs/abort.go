@@ -12,8 +12,12 @@ import (
 
 // AbortStale aborts the multipart uploads in the bucket that were started more than maxAge before now, and marks
 // their uploads rows "aborted". An upload is kept when its row exists and is younger than maxAge, even if the bucket
-// says it is older: both clocks must agree it is stale, so one being resumed is never cut off. Open rows older than
-// maxAge whose upload no longer exists in the bucket are marked "aborted" too. A failing abort is logged by upload id
+// says it is older. The age is measured from the start: uploads.created_at is written once and a resume does not
+// bump it, so an upload resumed more than maxAge after it began can be aborted and then restarts from scratch (no
+// data is lost, the file is still on the device). The check on both times only guards against clock skew. Any bucket
+// upload older than maxAge with no row is aborted, other tools' included (rclone does not resume S3 multipart across
+// runs, so one lasting 24 h or more is very unlikely). Open rows older than maxAge whose upload no longer exists in
+// the bucket are marked "aborted" too. A failing abort is logged by upload id
 // and counted, the run goes on, and the error says how many failed. It returns how many uploads it aborted; running
 // it again is harmless.
 func AbortStale(ctx context.Context, store storage.Store, db *sql.DB, now time.Time, maxAge time.Duration) (int, error) {

@@ -7,8 +7,8 @@ One bucket holds the originals. The app reaches it with one application key; the
 Create it in the B2 console (Application Keys, Add a New Application Key), named `fotografia-app`:
 
 - Allow access to the one bucket only, not "All".
-- Type of access: Read and Write.
-- Capabilities needed: `listFiles`, `readFiles`, `writeFiles`, `deleteFiles`. Nothing else. (`listBuckets` is not used: the bucket name is configured.)
+- Type of access: Read and Write. This is the known-good setup for S3 clients; it carries more capabilities than the app strictly uses (for example `listBuckets`).
+- At minimum the app uses `listFiles`, `readFiles`, `writeFiles` and `deleteFiles` on that bucket. Do not trim the key below these, and do not build a custom key by hand without testing an upload (verify on the real bucket).
 
 B2 shows the key value once. Put it straight into the env file, never in the repository, a chat or a ticket.
 
@@ -27,7 +27,7 @@ All four or none. The service user cannot read the file: systemd loads it as roo
 
 ## 3. CORS rule
 
-The browser sends each upload part with a presigned `PUT` to `https://s3.<region>.backblazeb2.com/<bucket>/...`. Without this rule the upload sheet fails with "O armazenamento não devolveu o ETag". Use custom rules (the console's "share everything with this one origin" is too wide). In the console: Buckets, the bucket, CORS Rules, or with the B2 CLI `b2 bucket update --cors-rules "$(cat cors.json)" <bucket> allPrivate`:
+The browser sends each upload part with a presigned `PUT` to `https://s3.<region>.backblazeb2.com/<bucket>/...`. Without this rule the upload sheet fails with "O armazenamento não devolveu o ETag". Use custom rules (the console's "share everything with this one origin" is too wide). Apply it with the B2 CLI, which is the primary path: `b2 bucket update --cors-rules "$(cat cors.json)" <bucket> allPrivate` (the flag and argument order are from memory: verify on the real bucket with `b2 bucket update --help`). The console (Buckets, the bucket, CORS Rules) may only offer presets, not custom rules (assumption: verify on the real bucket).
 
 ```json
 [
@@ -55,6 +55,10 @@ Turn on Default Encryption (SSE-B2) for the bucket. Transport is HTTPS only; the
 ## 6. The PC sync key
 
 The folder sync from the PC uses its own key, named `fotografia-pc-sync`, on the same bucket, with `listFiles`, `readFiles` and `writeFiles` and without `deleteFiles`: a bug or a mistaken sync on the PC cannot delete from the bucket. It never goes on the VPS. Task 10 describes the sync.
+
+Create it with the CLI: `b2 key create --bucket <bucket> fotografia-pc-sync listFiles,readFiles,writeFiles`. UNVERIFIED ASSUMPTION, verify on the real bucket: S3 clients may also need `listAllBucketNames` (rclone often calls ListBuckets). If the first rclone run fails with an access error, add that capability.
+
+Without `deleteFiles` the sync must use `rclone copy`, never `rclone sync` (which deletes at the destination and would fail or half-run). Task 10 uses `copy`.
 
 ## 7. Verify
 
