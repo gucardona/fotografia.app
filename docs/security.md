@@ -1,12 +1,12 @@
 # Security
 
-A short threat model for fotografia.app: what it protects, from whom, how, and what is still open. It is the skeleton's version; each feature adds its own section when it lands (uploads, shares, thumbnails).
+A short threat model for fotografia.app: what it protects, from whom, how, and what is still open. Each feature adds its own lines when it lands.
 
 To report a vulnerability, use GitHub's private reporting (Security > Report a vulnerability). Do not open a public issue.
 
 ## What it protects
 
-- The photos and videos in the private Backblaze B2 bucket, once the app reaches them (Task 3 onwards).
+- The photos and videos in the private Backblaze B2 bucket, 
 - The one admin account: password (bcrypt) and session tokens (only the SHA-256 is stored).
 - The production server and the deploy path into it.
 
@@ -64,12 +64,29 @@ The visitor surface is the only public one besides the login: `/s/<token>` (the 
 
 - `.claude/settings.json` keeps the default plugins on. Keys, tokens and the domain never go into the repository.
 
+## Threats
+
+What the attacker gets, what stops it, what is left. Details are in the sections above.
+
+| Threat | Attacker gets | Stops it | Left |
+| --- | --- | --- | --- |
+| Leaked share link | What that one link shows: its folder or album, and downloads as its permissions allow. Nothing else. | Optional bcrypt password (thumbnails and downloads need it too), expiry, revoke acting on the next request, GPS stripped from downloads by default. | A link is a bearer secret until it ends; a password can only be replaced by a new link. |
+| Guessed token | Nothing: 32 random bytes cannot be enumerated. | Only the SHA-256 is stored; unknown, revoked and expired links answer the same; unknown tokens count against the address like wrong passwords; a per-address budget. | Counts are in memory and a restart forgets them. |
+| Hotlinked thumbnail | Without the link's cookie (when it has a password) or the token: nothing. With them: the thumbnail, which the link already shows. | Every thumbnail route checks the link; assets outside it answer like "not found"; `Referrer-Policy: no-referrer`, `noindex`, `private` caching; thumbnails carry no GPS (test `TestThumbnailsCarryNoGPS`). | A browser may keep thumbnails for 5 minutes after a revoke. |
+| GPS leak | The place a photo was taken, from a downloaded original. | `strip_gps` (default) rewrites JPEGs with exiftool and refuses anything it cannot strip; the visitor JSON has no position field. | Positions in MPF images, Motion Photo trailers, maker notes and captions survive. Do not call a stripped file position-free. |
+| Admin password guessing | The admin session, so everything. | Login takes only a password (12+ characters, bcrypt); 10 attempts per address and 10 failed per account per 15 minutes; the account limit never refuses the right password. | A determined attacker over many addresses gets 10 tries per 15 minutes: keep the password long and unique. |
+| Stolen session | The admin, until the session ends. | Only the SHA-256 of the token is stored; the cookie is `HttpOnly`, `SameSite=Lax`, secure over HTTPS; `fotografia admin set-password` ends every session; expired sessions are removed daily. | A session lasts 30 days and is renewed on use once it is older than 15 days (`internal/api/auth/session.go`), so a stolen cookie that keeps being used never expires on its own. Only `fotografia admin set-password` ends all sessions; sign-out removes only the current one. No per-device list. |
+| Leaked B2 key | The app key (in `/etc/fotografia/production.env`, root 600): read, write and delete on the one bucket. The PC key: read and write on the same bucket, no permanent delete. | Keys limited to one bucket; the PC key has no `deleteFiles` and the sync uses `rclone copy` only; the bucket keeps all versions, so an overwrite or delete the app makes (no VersionId) is recoverable in the console; the bucket stays private and presigned URLs last minutes to an hour (upload parts one hour). | The app key can permanently delete versions (`deleteFiles`, and object lock is off): against a leaked app key or a compromised VPS only the SSD copy protects the originals (object lock could later). Whoever holds the PC key can read every original and add or overwrite objects (old versions stay), and probably hide objects too (assumption to verify on the real bucket: `b2_hide_file` needs only `writeFiles`; hidden objects keep their versions). Rotate a key in the B2 console and update its one place. The PC's `rclone.conf` is not encrypted unless Gustavo sets an rclone config password. |
+| Public repository | Source code and workflows, no secrets. | Keys, tokens and the domain never go into the repository; workflows pinned and audited (see Supply chain); secrets live in `/etc/fotografia/production.env` and GitHub's `production` environment. | The code is public, so security must not depend on hiding it. |
+| The VPS | If compromised: the app key and the database. | Service runs as its own user, which cannot read the env file; deploys need the `production` environment and only master; backups of the database stay local. | Backups are on the same machine; a full VPS compromise loses the app key until it is rotated. |
+
 ## Known gaps
 
 - A link is a bearer secret: whoever has it (and the password, if any) sees what it shows until it ends or is revoked. Passwords are not recoverable or changeable: make a new link.
 - The lock counts per address and per link, in memory: a visitor can lock a link for 15 minutes by guessing wrong on purpose (the price of the per-link limit), and a restart forgets the counts.
 - A visitor's thumbnails may sit in their browser for 5 minutes after a revoke (`max-age=300`).
 - exiftool removes the standard EXIF, XMP and IPTC extension position tags, but cannot rewrite everything: a position in MPF secondary images, in the MP4 trailer of a Motion Photo, in a maker note or in a caption is not touched. Do not call a stripped file position-free.
+- The PC sync cannot delete, so deletes are two steps (app, then PC); a file purged in the app but left on the PC returns to the bucket and goes straight to the Lixeira ([ops/sync.md](ops/sync.md)). Names that differ only in case are not handled on the PC side.
 - The visitor listing is one response (no paging): fine for thousands of photos per link.
 
 ## When to update this file
