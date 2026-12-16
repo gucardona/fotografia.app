@@ -190,3 +190,19 @@ async function sendParts(file: File, start: UploadStart, ctl: Control, hooks: Ho
   const parts = [...etags].map(([n, etag]) => ({ n, etag }));
   return (await api.post<{ id: number }>(`/uploads/${start.id}/complete`, { parts })).id;
 }
+
+/** The folder levels of a path: a day folder (`YYYY-MM-DD_Place`) and a sub folder (`01-Originals`) are optional. */
+export function levelsOf(path: string): { day: boolean; sub: Sub | "" } {
+  const parts = path.split("/");
+  return { day: /^\d{4}-\d{2}-(\d{2}|xx)_/.test(parts[2] ?? ""), sub: /^(01-Originals|02-Exports)$/.test(parts[parts.length - 1]) ? (parts[parts.length - 1] as Sub) : "" };
+}
+
+/** The prefix a folder move sends, from the sheet's fields and the folder's levels; the server sanitizes the names. */
+export function movePath(f: Fields, levels: { day: boolean; sub: Sub | "" }): string {
+  const [y, m] = f.date.split("-");
+  const clean = (s: string) => s.trim().replaceAll("/", "-");
+  const parts = [y, `${y}-${m}_${clean(f.event)}`];
+  if (levels.day) parts.push(`${f.unknownDay ? `${y}-${m}-xx` : f.date}_${clean(f.place)}`);
+  if (levels.sub) parts.push(levels.sub);
+  return parts.join("/");
+}

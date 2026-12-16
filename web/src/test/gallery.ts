@@ -6,8 +6,8 @@ export const item = (id: number, name: string, taken: string | null, over: Recor
 
 export const tree = [
   { id: 1, name: "2026", path: "2026", count: 4, cover_asset_id: 1, children: [
-    { id: 2, name: "2026-09_Serra-Catarinense", path: "2026/2026-09_Serra-Catarinense", count: 3, cover_asset_id: 1, children: [] },
-    { id: 4, name: "2026-12_Faixa-Preta", path: "2026/2026-12_Faixa-Preta", count: 1, cover_asset_id: 4, children: [] },
+    { id: 2, name: "2026-09_Serra-Catarinense", path: "2026/2026-09_Serra-Catarinense", count: 3, cover_asset_id: 1, moving: false, children: [] },
+    { id: 4, name: "2026-12_Faixa-Preta", path: "2026/2026-12_Faixa-Preta", count: 1, cover_asset_id: 4, moving: false, children: [] },
   ] },
 ];
 
@@ -33,6 +33,10 @@ export function galleryApi(assets = [
     const one = url.match(/^\/api\/assets\/(\d+)$/);
     const known = one && assets.find((a) => a.id === Number(one[1]));
     if (one && m === "GET") return known ? { body: detail({ ...known }) } : { status: 404 };
+    if (one && m === "DELETE") return { status: 204 };
+    if (url.match(/^\/api\/assets\/\d+\/restore$/) && m === "POST") return { status: 204 };
+    if (url.match(/^\/api\/folders\/\d+\/move$/) && m === "POST") return { status: 202, body: { job_id: 5 } };
+    if (url === "/api/move-jobs/5") return { body: { id: 5, status: "done", error: "" } };
     if (one && m === "PATCH") return { body: detail({ id: Number(one[1]), favorite: JSON.parse(init.body as string).favorite }) };
     if (url === "/api/albums" && m === "GET") return { body: albums };
     if (url === "/api/albums" && m === "POST") {

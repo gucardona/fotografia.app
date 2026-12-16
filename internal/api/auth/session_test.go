@@ -152,7 +152,8 @@ func TestRoutesNeedTheSessionExceptLogin(t *testing.T) {
 		{"GET", "/api/folders"}, {"GET", "/api/folders/1/assets"}, {"PATCH", "/api/folders/1"}, {"GET", "/api/assets/1"}, {"PATCH", "/api/assets/1"}, {"GET", "/api/assets/1/download"},
 		{"GET", "/api/albums"}, {"POST", "/api/albums"}, {"PATCH", "/api/albums/1"}, {"DELETE", "/api/albums/1"},
 		{"GET", "/api/albums/1/assets"}, {"POST", "/api/albums/1/assets"}, {"DELETE", "/api/albums/1/assets/1"},
-		{"GET", "/api/uploads"}, {"POST", "/api/uploads"}, {"POST", "/api/uploads/1/complete"}, {"DELETE", "/api/uploads/1"}} {
+		{"GET", "/api/uploads"}, {"POST", "/api/uploads"}, {"POST", "/api/uploads/1/complete"}, {"DELETE", "/api/uploads/1"},
+		{"DELETE", "/api/assets/1"}, {"POST", "/api/assets/1/restore"}, {"GET", "/api/trash"}, {"DELETE", "/api/trash/1"}, {"POST", "/api/folders/1/move"}, {"GET", "/api/move-jobs/1"}} {
 		if got := anon.Status(r[0], r[1], nil); got != 401 {
 			t.Errorf("%s %s without a session: status %d, want 401", r[0], r[1], got)
 		}

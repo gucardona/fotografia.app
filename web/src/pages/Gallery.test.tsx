@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { Route, Routes, useLocation, useNavigate } from "react-router";
 import { describe, expect, it } from "vitest";
 
@@ -64,8 +64,11 @@ describe("Folder", () => {
     expect((within(viewer).getByRole("button", { name: "Foto anterior" }) as HTMLButtonElement).disabled).toBe(true);
     within(viewer).getByRole("button", { name: "Próxima foto" }).click();
     expect(await screen.findByRole("dialog", { name: "rio.jpg" })).toBeTruthy();
-    document.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft" }));
-    expect(await screen.findByRole("dialog", { name: "a.jpg" })).toBeTruthy();
+    // the key listener is re-bound by an effect after the photo changes: press until it is, instead of racing it
+    await waitFor(() => {
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft" }));
+      expect(screen.getByRole("dialog", { name: "a.jpg" })).toBeTruthy();
+    });
   });
 
   it("toggles the favorite and tells the API", async () => {
@@ -156,5 +159,48 @@ describe("Folder", () => {
     renderFolder();
     expect(await screen.findByRole("button", { name: "Abrir a.jpg, favorita" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Abrir c.mp4, vídeo" })).toBeTruthy();
+  });
+
+  it("deletes in two steps, moves to the next photo and brings the photo back with the Desfazer toast", async () => {
+    const { fetch } = galleryApi();
+    const { toast } = renderFolder();
+    (await screen.findByRole("button", { name: "Abrir a.jpg" })).click();
+    const viewer = await screen.findByRole("dialog", { name: "a.jpg" });
+    (await within(viewer).findByRole("button", { name: "Excluir foto" })).click();
+    expect(fetch.mock.calls.some(([, init]) => init?.method === "DELETE")).toBe(false); // the first click only asks
+    (await within(viewer).findByRole("button", { name: "Confirmar exclusão" })).click();
+    expect(await screen.findByRole("dialog", { name: "rio.jpg" })).toBeTruthy(); // the next photo
+    expect(fetch.mock.calls.find(([, init]) => init?.method === "DELETE")?.[0]).toBe("/api/assets/2");
+    const [message, opts] = toast.mock.calls.find(([m]) => m === "Foto excluída")!;
+    expect(message).toBe("Foto excluída");
+    opts.action.run();
+    await waitFor(() => expect(fetch.mock.calls.some(([u, init]) => u === "/api/assets/2/restore" && init?.method === "POST")).toBe(true));
+  });
+
+  it("closes the viewer when the photo deleted was the only one", async () => {
+    galleryApi([item(2, "a.jpg", "2026-09-06T10:00:00")]);
+    renderFolder();
+    (await screen.findByRole("button", { name: "Abrir a.jpg" })).click();
+    const viewer = await screen.findByRole("dialog", { name: "a.jpg" });
+    (await within(viewer).findByRole("button", { name: "Excluir foto" })).click();
+    (await within(viewer).findByRole("button", { name: "Confirmar exclusão" })).click();
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "a.jpg" })).toBeNull());
+  });
+
+  it("moves a folder: the sheet starts with the folder's own fields and sends the new path", async () => {
+    const { fetch } = galleryApi();
+    const { toast } = renderFolder();
+    (await screen.findByRole("button", { name: "Mover ou renomear" })).click();
+    const sheet = await screen.findByRole("dialog", { name: "Mover pasta" });
+    const event = within(sheet).getByLabelText("Evento") as HTMLInputElement;
+    expect(event.value).toBe("Serra Catarinense");
+    expect(within(sheet).getByLabelText("Mês")).toBeTruthy();
+    expect(within(sheet).queryByLabelText("Local")).toBeNull(); // an event has no place level
+    fireEvent.change(event, { target: { value: "Serra Azul" } });
+    within(sheet).getByRole("button", { name: "Mover" }).click();
+    await waitFor(() => expect(fetch.mock.calls.some(([u, init]) => u === "/api/folders/2/move" && init?.method === "POST")).toBe(true));
+    const post = fetch.mock.calls.find(([u]) => u === "/api/folders/2/move")!;
+    expect(JSON.parse(post[1]!.body as string)).toEqual({ newPath: "2026/2026-09_Serra Azul" });
+    await waitFor(() => expect(toast).toHaveBeenCalledWith("Pasta movida"), { timeout: 3000 });
   });
 });

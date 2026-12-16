@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { Canceled, Control, PartRefused, fieldsFromKey, folderBody, retryDelay, sendFile, suggestSub } from "./upload";
+import { Canceled, Control, PartRefused, fieldsFromKey, folderBody, levelsOf, movePath, retryDelay, sendFile, suggestSub } from "./upload";
 
 const fields = { date: "2026-09-06", unknownDay: false, event: "Serra Catarinense", place: "Rio do Rastro", sub: "auto" as const };
 
@@ -142,5 +142,15 @@ describe("sendFile", () => {
     const put = vi.fn(async () => { ctl.cancel(); throw new Canceled(); });
     await expect(sendFile(file(), folderBody(fields, "a.mp4"), ctl, hooks(), put)).rejects.toBeInstanceOf(Canceled);
     expect(calls.at(-1)).toMatchObject({ url: "/api/uploads/5" });
+  });
+});
+
+describe("movePath", () => {
+  const f = { date: "2026-10-03", unknownDay: false, event: " Serra / Azul ", place: "Rio do Rastro", sub: "auto" as const };
+  it("builds the prefix by the levels of the folder moved", () => {
+    expect(movePath(f, levelsOf("2026/2026-09_Serra"))).toBe("2026/2026-10_Serra - Azul");
+    expect(movePath(f, levelsOf("2026/2026-09_Serra/2026-09-06_Rio"))).toBe("2026/2026-10_Serra - Azul/2026-10-03_Rio do Rastro");
+    expect(movePath({ ...f, unknownDay: true }, levelsOf("2026/2026-09_Serra/2026-09-xx_Rio/02-Exports"))).toBe("2026/2026-10_Serra - Azul/2026-10-xx_Rio do Rastro/02-Exports");
+    expect(movePath(f, levelsOf("2026/2026-09_Serra/01-Originals"))).toBe("2026/2026-10_Serra - Azul/01-Originals");
   });
 });

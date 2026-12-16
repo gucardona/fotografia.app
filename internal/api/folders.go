@@ -18,14 +18,16 @@ const _subtree = `WITH RECURSIVE sub(id) AS (SELECT ? UNION ALL SELECT f.id FROM
 
 // folderNode is a folder of the tree GET /api/folders returns. Count and Cover cover the folder and everything under it.
 type folderNode struct {
-	ID    int64         `json:"id"`
-	Name  string        `json:"name"`
-	Path  string        `json:"path"`
-	Count int           `json:"count"`
-	Cover *int64        `json:"cover_asset_id"`
-	Kids  []*folderNode `json:"children"`
-	own   int           // the assets directly in this folder
-	first *int64        // its first asset by date
+	ID    int64  `json:"id"`
+	Name  string `json:"name"`
+	Path  string `json:"path"`
+	Count int    `json:"count"`
+	Cover *int64 `json:"cover_asset_id"`
+	// Moving is true while a move of this folder is queued or running ("movendo…").
+	Moving bool          `json:"moving"`
+	Kids   []*folderNode `json:"children"`
+	own    int           // the assets directly in this folder
+	first  *int64        // its first asset by date
 }
 
 // folders answers the tree of folders that hold at least one visible asset, with counts and a cover each.
@@ -49,6 +51,24 @@ func (s *Server) folders(w http.ResponseWriter, r *http.Request) error {
 		order = append(order, n)
 	}
 	if err := rows.Err(); err != nil {
+		return err
+	}
+
+	moving, err := s.DB.QueryContext(r.Context(), `SELECT folder_id FROM move_jobs WHERE status IN ('queued','running')`)
+	if err != nil {
+		return err
+	}
+	defer moving.Close() //nolint:errcheck // read-only
+	for moving.Next() {
+		var fid int64
+		if err := moving.Scan(&fid); err != nil {
+			return err
+		}
+		if f := nodes[fid]; f != nil {
+			f.Moving = true
+		}
+	}
+	if err := moving.Err(); err != nil {
 		return err
 	}
 

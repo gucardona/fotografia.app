@@ -305,12 +305,21 @@ feed:
 // and within the same _workers slots as Run. ErrNoThumb means there is nothing to serve (an asset not made yet
 // is the job's, not a request's).
 func (s *Service) Ensure(ctx context.Context, id int64, size string) (string, error) {
+	return s.ensure(ctx, id, size, false)
+}
+
+// EnsureTrashed is Ensure for the trash screen: it serves only an asset that is in the trash.
+func (s *Service) EnsureTrashed(ctx context.Context, id int64, size string) (string, error) {
+	return s.ensure(ctx, id, size, true)
+}
+
+func (s *Service) ensure(ctx context.Context, id int64, size string, trashed bool) (string, error) {
 	if _, ok := Sizes[size]; !ok {
 		return "", ErrNoThumb
 	}
 	var one int
 	err := s.DB.QueryRowContext(ctx, `SELECT 1 FROM assets WHERE id = ? AND kind IN ('photo','video') AND width IS NOT NULL
-		AND thumb_failed = 0 AND hidden = 0 AND deleted_at IS NULL`, id).Scan(&one)
+		AND thumb_failed = 0 AND hidden = 0 AND (deleted_at IS NOT NULL) = ?`, id, trashed).Scan(&one)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", ErrNoThumb
 	} else if err != nil {

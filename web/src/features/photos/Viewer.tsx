@@ -3,11 +3,12 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "../../api/client";
 import { useAlbums, useAsset } from "../../api/queries";
 import type { AssetDetail, AssetItem } from "../../api/types";
-import { useAction } from "../../hooks/useAction";
+import { errorMessage, useAction } from "../../hooks/useAction";
 import { dayLabel, prettyFolder } from "../../lib/format";
 import { ListGroup, ListRow } from "../../ui/ListGroup";
 import { Sheet } from "../../ui/Sheet";
-import { useToast } from "../../ui/Toast";
+import { ConfirmButton } from "../../ui/ConfirmButton";
+import { ToastView, useToast } from "../../ui/Toast";
 import { Thumb } from "./PhotoGrid";
 
 /**
@@ -32,6 +33,8 @@ export function Viewer({ assets, loaded, id, onSelect, onClose, onMore }: {
   const prev = assets[i - 1];
   const next = assets[i + 1];
   const { data: d, isError } = useAsset(id);
+  const qc = useQueryClient();
+  const toast = useToast();
   const missing = isError || (loaded && i === -1);
 
   useEffect(() => {
@@ -53,6 +56,15 @@ export function Viewer({ assets, loaded, id, onSelect, onClose, onMore }: {
     return () => document.removeEventListener("keydown", onKey);
   }, [prev, next, onSelect, albumsOpen]);
 
+  // the photo goes to the trash; the viewer moves on to the neighbour (or closes) and the toast can bring it back
+  const trashed = (gone: number) => {
+    const to = next ?? prev;
+    if (to) onSelect(to.id);
+    else ref.current?.close();
+    toast("Foto excluída", { action: { label: "Desfazer", run: () => void api.post(`/assets/${gone}/restore`).then(() => qc.invalidateQueries(), (e) => toast(errorMessage(e))) } });
+    void qc.invalidateQueries();
+  };
+
   return (
     <dialog ref={ref} className="viewer" aria-label={item?.name ?? d?.name ?? "Foto"} onClose={() => { if (!closed.current) { closed.current = true; onClose(); } }}>
       <div className="viewer-stage">
@@ -62,21 +74,26 @@ export function Viewer({ assets, loaded, id, onSelect, onClose, onMore }: {
         {i >= 0 && <button type="button" className="icon-btn viewer-nav next" aria-label="Próxima foto" disabled={!next} onClick={() => next && onSelect(next.id)}>›</button>}
       </div>
       <div className="viewer-panel">
-        {!missing && (d ? <Panel d={d} onAlbums={() => setAlbumsOpen(true)} /> : <div className="skeleton" />)}
+        {!missing && (d ? <Panel d={d} onAlbums={() => setAlbumsOpen(true)} onTrashed={trashed} /> : <div className="skeleton" />)}
       </div>
       <AlbumSheet open={albumsOpen} onClose={() => setAlbumsOpen(false)} assetId={id} />
+      <ToastView />
     </dialog>
   );
 }
 
-/** Favorite, download, albums and the camera data of one asset. */
-function Panel({ d, onAlbums }: { d: AssetDetail; onAlbums: () => void }) {
+/** Favorite, download, albums, the two-step delete and the camera data of one asset. */
+function Panel({ d, onAlbums, onTrashed }: { d: AssetDetail; onAlbums: () => void; onTrashed: (id: number) => void }) {
   const qc = useQueryClient();
   const { run, error } = useAction();
   const toggle = () => run(async () => {
     qc.setQueryData(["asset", d.id], await api.patch<AssetDetail>(`/assets/${d.id}`, { favorite: !d.favorite }));
     void qc.invalidateQueries({ queryKey: ["folder-assets"] });
     void qc.invalidateQueries({ queryKey: ["album-assets"] });
+  });
+  const trash = () => run(async () => {
+    await api.del(`/assets/${d.id}`);
+    onTrashed(d.id);
   });
   const when = d.taken_at ? `${dayLabel(d.taken_at)}, ${d.taken_at.slice(11, 16)}` : "";
   const shot = [d.iso && `ISO ${d.iso}`, d.aperture && `f/${d.aperture}`, d.shutter && `${d.shutter} s`, d.focal_length];
@@ -86,6 +103,7 @@ function Panel({ d, onAlbums }: { d: AssetDetail; onAlbums: () => void }) {
         <button type="button" className="btn ghost" aria-pressed={d.favorite} onClick={() => void toggle()}><span aria-hidden="true">{d.favorite ? "♥ " : "♡ "}</span>Favorita</button>
         <a className="btn ghost" href={`/api/assets/${d.id}/download`}>Baixar original</a>
         <button type="button" className="btn ghost" onClick={onAlbums}>Adicionar a um álbum</button>
+        <ConfirmButton label="Excluir foto" confirmLabel="Confirmar exclusão" className="btn danger" onConfirm={() => void trash()} />
       </div>
       {error && <p className="error" role="alert">{error}</p>}
       {d.kind === "video" && <p className="muted">Vídeo: baixe o arquivo para assistir.</p>}

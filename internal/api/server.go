@@ -8,12 +8,14 @@ import (
 	"log/slog"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"fotografia/internal/api/auth"
 	"fotografia/internal/api/httpx"
 	"fotografia/internal/config"
 	"fotografia/internal/events"
+	"fotografia/internal/jobs"
 	"fotografia/internal/storage"
 	"fotografia/internal/thumbs"
 )
@@ -25,8 +27,10 @@ type Server struct {
 	// thumbs makes the thumbnails; bg tracks the runs the index starts, so tests and shutdown can wait for them.
 	thumbs *thumbs.Service
 	bg     sync.WaitGroup
-	ctx    context.Context // lives as long as the server; Close cancels it
-	cancel context.CancelFunc
+	// indexing counts the index runs in progress; a folder move refuses to start while it is above zero.
+	indexing atomic.Int32
+	ctx      context.Context // lives as long as the server; Close cancels it
+	cancel   context.CancelFunc
 }
 
 // New returns a Server ready to route requests.
@@ -39,6 +43,9 @@ func New(db *sql.DB, cfg config.Config, bus *events.Bus, log *slog.Logger) *Serv
 			log.Error("storage: thumbnails will only serve what is on disk", "err", err)
 			svc.Store = nil
 		}
+	}
+	if err := jobs.FailInterrupted(context.Background(), db); err != nil { // a move the last run did not finish
+		log.Error("mark interrupted moves", "err", err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Server{Env: env, auth: auth.New(env, httpx.NewRateLimiter(10, 15*time.Minute)), thumbs: svc, ctx: ctx, cancel: cancel}
@@ -80,6 +87,7 @@ func (s *Server) Routes(spa fs.FS) http.Handler {
 	mux.Handle("POST /api/uploads/{id}/complete", admin(s.completeUpload))
 	mux.Handle("DELETE /api/uploads/{id}", admin(s.abortUpload))
 	s.albumRoutes(mux, admin)
+	s.trashRoutes(mux, admin)
 
 	mux.HandleFunc("GET /healthz", s.healthz)
 	mux.Handle("/api/", public(func(http.ResponseWriter, *http.Request) error { return httpx.ErrNotFound }))

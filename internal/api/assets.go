@@ -232,13 +232,17 @@ func (s *Server) download(w http.ResponseWriter, r *http.Request) error {
 func (s *Server) WaitThumbs() { s.bg.Wait() }
 
 // thumb serves the small or large JPEG of an asset, making it first if the file is gone. An unknown id, a trashed
-// asset, a bad size and an asset whose thumbnail failed are all 404.
+// asset (unless ?trash=1, which serves only trashed ones), a bad size and an asset whose thumbnail failed are all 404.
 func (s *Server) thumb(w http.ResponseWriter, r *http.Request) error {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {
 		return httpx.ErrNotFound
 	}
-	p, err := s.thumbs.Ensure(r.Context(), id, r.PathValue("size"))
+	ensure := s.thumbs.Ensure
+	if r.URL.Query().Get("trash") == "1" { // the trash screen: the same file, but only for a trashed asset
+		ensure = s.thumbs.EnsureTrashed
+	}
+	p, err := ensure(r.Context(), id, r.PathValue("size"))
 	if errors.Is(err, thumbs.ErrNoThumb) {
 		return httpx.ErrNotFound
 	} else if err != nil {

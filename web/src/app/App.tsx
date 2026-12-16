@@ -6,6 +6,7 @@ import { Gallery } from "../pages/Gallery";
 import { Login } from "../pages/Login";
 import { Settings } from "../pages/Settings";
 import { Soon } from "../pages/Soon";
+import { Trash } from "../pages/Trash";
 import { Shell } from "./Shell";
 
 export function App() {
@@ -18,7 +19,7 @@ export function App() {
         <Route path="albuns" element={<Albums />} />
         <Route path="albuns/:id" element={<Album />} />
         <Route path="links" element={<Soon title="Links" text="Aqui ficarão os links para compartilhar pastas, álbuns e fotos." />} />
-        <Route path="lixeira" element={<Soon title="Lixeira" text="Aqui ficarão as fotos excluídas, por 30 dias, para restaurar." />} />
+        <Route path="lixeira" element={<Trash />} />
         <Route path="ajustes" element={<Settings />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />

@@ -63,3 +63,27 @@ func TestBuildKey(t *testing.T) {
 		}
 	}
 }
+
+func TestCleanFolder(t *testing.T) {
+	for p, want := range map[string]string{
+		"2026/2026-09_Serra":                                  "2026/2026-09_Serra",
+		"2026/2026-09_Serra/2026-09-06_Rio":                   "2026/2026-09_Serra/2026-09-06_Rio",
+		"2026/2026-09_Serra/2026-09-xx_Rio/02-Exports":        "2026/2026-09_Serra/2026-09-xx_Rio/02-Exports",
+		"2026/2026-09_Serra/01-Originals":                     "2026/2026-09_Serra/01-Originals",
+		"2026/2026-09_Serra Catarinense":                      "2026/2026-09_Serra-Catarinense", // sanitized, not refused
+		"2026/2026-09_Praia da Armação/2026-09-06_Pôr do Sol": "2026/2026-09_Praia-da-Armacao/2026-09-06_Por-do-Sol",
+		"2026":                            "", // a year is not movable
+		"":                                "",
+		"2026/2026-09_Serra/../2026-09_X": "",
+		"2026/2026-09_Serra/2026-09-06_Rio/Outra": "", // not one of the two sub folders
+		"2026/2026-09_Serra/2026-13-06_Rio":       "",
+		"2025/2026-09_Serra":                      "", // the year must match the event
+		"2026/2026-09_..":                         "",
+		"_presets":                                "",
+		"2026/2026-09_Serra/":                     "",
+	} {
+		if got, ok := CleanFolder(p); got != want || ok != (want != "") {
+			t.Errorf("CleanFolder(%q) = %q, %v; want %q", p, got, ok, want)
+		}
+	}
+}

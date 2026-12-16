@@ -11,6 +11,7 @@ import (
 	"fotografia/internal/api/auth"
 	"fotografia/internal/config"
 	"fotografia/internal/db"
+	"fotografia/internal/jobs"
 	"fotografia/internal/library"
 	"fotografia/internal/storage"
 	"fotografia/internal/thumbs"
@@ -50,6 +51,11 @@ func runIndex(ctx context.Context, getenv func(string) string, retryFailed bool)
 		return err
 	}
 	defer d.Close() //nolint:errcheck // closing at exit, nothing left to do on failure
+	if active, err := jobs.MoveActive(ctx, d); err != nil {
+		return err
+	} else if active {
+		return errors.New("a folder move is queued or running: wait for it to finish before indexing")
+	}
 	svc := &thumbs.Service{Store: store, DB: d, Dir: cfg.ThumbDir}
 	if retryFailed {
 		n, err := svc.RetryFailed(ctx)

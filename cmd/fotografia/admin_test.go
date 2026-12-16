@@ -153,3 +153,24 @@ func TestIndexRetryFailedIsAcceptedAndReports(t *testing.T) {
 		}
 	}
 }
+
+func TestIndexRefusesWhileAFolderMoves(t *testing.T) {
+	fake := fakes3.New(t, "b")
+	path := filepath.Join(t.TempDir(), "f.db")
+	d, err := db.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.Exec(`INSERT INTO folders (id, name, path) VALUES (1, 'a', 'a'); INSERT INTO move_jobs (folder_id, new_path, status, created_at) VALUES (1, 'b', 'running', 't')`); err != nil {
+		t.Fatal(err)
+	}
+	_ = d.Close()
+	env := map[string]string{
+		"FOTOGRAFIA_DB_PATH": path, "FOTOGRAFIA_B2_ENDPOINT": fake.URL, "FOTOGRAFIA_B2_BUCKET": "b",
+		"FOTOGRAFIA_B2_KEY_ID": "id", "FOTOGRAFIA_B2_APP_KEY": "k",
+	}
+	err = runAdmin(context.Background(), []string{"index"}, strings.NewReader(""), func(k string) string { return env[k] })
+	if err == nil || !strings.Contains(err.Error(), "folder move") {
+		t.Fatalf("err = %v, want a refusal naming the move", err)
+	}
+}
