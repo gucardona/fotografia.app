@@ -40,9 +40,9 @@ FOTOGRAFIA_B2_KEY_ID=<application key id, restricted to this bucket>
 FOTOGRAFIA_B2_APP_KEY=<application key>
 ```
 
-The four `FOTOGRAFIA_B2_*` variables go together (all or none). Without them the app runs but `POST /api/index` answers 503. Index the bucket with the button in Ajustes (later) or `fotografia admin index`, run as the service user with the same variables.
+The four `FOTOGRAFIA_B2_*` variables go together (all or none). Without them the app runs but `POST /api/index` answers 503. Index the bucket with "Indexar agora" in Ajustes or `fotografia admin index`, run as the service user with the same variables.
 
-**Trash and moves.** Nothing new to enable: there is no extra timer or unit. The service purges the trash itself, once a day (its housekeeping loop checks hourly and runs the purge when 24 h have passed, also right after a start): every photo trashed more than 30 days ago has its object deleted from the bucket, its thumbnails removed and its row dropped, and its sha256 goes to `purged` so the same file coming back from the PC lands in the trash again. This needs the B2 application key to allow `deleteFiles` (and `writeFiles` and `listFiles`, which uploads and the index already need); B2 keeps the deleted versions until the bucket's lifecycle rule removes them, which is intended. A purge that fails for one photo is logged (`purge: asset kept for the next run`, with the id) and tried again the next day. Folder moves (a copy of every object under a new prefix, then the old ones deleted) use the same key: `readFiles`, `writeFiles` and `deleteFiles`. One move runs at a time. A restart in the middle marks it failed ("interrompido") and leaves the library as it was; the copies it had made stay in the bucket under the new prefix, and the next try is refused ("Já existe um arquivo no armazenamento…") until Gustavo deletes them there. A move whose last step could not delete an old object logs `move: old object kept, delete it by hand` with the key; the library already points at the new key and the next index run counts the leftover as a duplicate. After restoring an old database backup, the library no longer matches the bucket, and the service purges the trash on its own at start (the new database may list as trashed something the old one had restored). Run `fotografia admin index` with the service stopped, and only then start it; the app has no switch to start without the purge. The index and a folder move refuse to run at the same time (409 in the app, an error in the command). A single file over 5 GB cannot be copied by the bucket in one request, so a folder holding one is refused.
+**Trash and moves.** Nothing new to enable: there is no extra timer or unit. Once a day (also right after a start) the same loop aborts multipart uploads left open for more than 24 h, in the bucket and in the app's list of open uploads (`stale uploads aborted` in the log; an abort that fails is logged by upload id and tried again the next day). The service purges the trash itself, once a day (its housekeeping loop checks hourly and runs the purge when 24 h have passed, also right after a start): every photo trashed more than 30 days ago has its object deleted from the bucket, its thumbnails removed and its row dropped, and its sha256 goes to `purged` so the same file coming back from the PC lands in the trash again. This needs the B2 application key to allow `deleteFiles` (and `writeFiles` and `listFiles`, which uploads and the index already need); B2 keeps the deleted versions until the bucket's lifecycle rule removes them, which is intended. A purge that fails for one photo is logged (`purge: asset kept for the next run`, with the id) and tried again the next day. Folder moves (a copy of every object under a new prefix, then the old ones deleted) use the same key: `readFiles`, `writeFiles` and `deleteFiles`. One move runs at a time. A restart in the middle marks it failed ("interrompido") and leaves the library as it was; the copies it had made stay in the bucket under the new prefix, and the next try is refused ("Já existe um arquivo no armazenamento…") until Gustavo deletes them there. A move whose last step could not delete an old object logs `move: old object kept, delete it by hand` with the key; the library already points at the new key and the next index run counts the leftover as a duplicate. After restoring an old database backup, the library no longer matches the bucket, and the service purges the trash on its own at start (the new database may list as trashed something the old one had restored). Run `fotografia admin index` with the service stopped, and only then start it; the app has no switch to start without the purge. The index and a folder move refuse to run at the same time (409 in the app, an error in the command). A single file over 5 GB cannot be copied by the bucket in one request, so a folder holding one is refused.
 
 `FOTOGRAFIA_COOKIE_SECURE` stays at the default (`true`), so access must be over HTTPS (step 4). The file holds secrets (the B2 key), so make it readable by root only (systemd reads it as root before starting the app as the `fotografia` user):
 
@@ -121,21 +121,6 @@ read -rs P && printf '%s' "$P" | sudo -u fotografia env FOTOGRAFIA_DB_PATH=/var/
 
 At least 12 characters. Running it again replaces the password and signs out every session.
 
-## 9. TODO (Task 9): CORS on the bucket
+## 9. Backblaze B2: key, CORS and lifecycle
 
-The browser sends upload parts straight to the bucket (presigned `PUT`), so the bucket needs this CORS rule before uploads work in production. Until it is set, the upload sheet fails with "O armazenamento não devolveu o ETag". In the B2 console (Buckets, the bucket, CORS Rules, "Share everything in this bucket with this one origin" is too wide; use custom rules) or with `b2 bucket update --cors-rules`:
-
-```json
-[
-  {
-    "corsRuleName": "fotografia-upload",
-    "allowedOrigins": ["https://fotografia.<domain>"],
-    "allowedOperations": ["s3_put"],
-    "allowedHeaders": ["content-type"],
-    "exposeHeaders": ["ETag"],
-    "maxAgeSeconds": 3600
-  }
-]
-```
-
-`<domain>` is the app's HTTPS origin. The app asks for path-style URLs (`https://s3.<region>.backblazeb2.com/<bucket>/...`), so the browser connects to the endpoint's own origin, which is the one the CSP's `connect-src` lists. Only `PUT` is needed (downloads are redirects the browser follows, not CORS requests). The e2e tests use `cmd/fakes3`, which answers every origin; they do not prove this rule, so check one real upload from the phone after setting it.
+Follow [b2-setup.md](b2-setup.md): the application key, the CORS rule the browser uploads need, the lifecycle rule, and the one real upload that proves it all.
