@@ -52,7 +52,7 @@ npm run build && npm run e2e
 
 ## Deploy
 
-A merge to `master` builds, tests and deploys through GitHub Actions. The one-time server setup is in [docs/ops/vps-setup.md](docs/ops/vps-setup.md). Security notes are in [docs/security.md](docs/security.md) and the lasting decisions in [docs/decisions.md](docs/decisions.md).
+A merge to `master` builds, tests and deploys through GitHub Actions. The one-time server setup is in [docs/ops/vps-setup.md](docs/ops/vps-setup.md). The PC sync is in [docs/ops/sync.md](docs/ops/sync.md) and the acceptance checklist in [docs/ops/acceptance.md](docs/ops/acceptance.md). Security notes are in [docs/security.md](docs/security.md) and the lasting decisions in [docs/decisions.md](docs/decisions.md).
 
 ## License
 

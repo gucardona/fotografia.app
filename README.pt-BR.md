@@ -52,7 +52,7 @@ npm run build && npm run e2e
 
 ## Deploy
 
-Um merge em `master` compila, testa e publica pelo GitHub Actions. A configuração única do servidor está em [docs/ops/vps-setup.md](docs/ops/vps-setup.md). Segurança em [docs/security.md](docs/security.md) e as decisões duradouras em [docs/decisions.md](docs/decisions.md).
+Um merge em `master` compila, testa e publica pelo GitHub Actions. A configuração única do servidor está em [docs/ops/vps-setup.md](docs/ops/vps-setup.md). A sincronização do PC está em [docs/ops/sync.md](docs/ops/sync.md) e o checklist de aceite em [docs/ops/acceptance.md](docs/ops/acceptance.md). Segurança em [docs/security.md](docs/security.md) e as decisões duradouras em [docs/decisions.md](docs/decisions.md).
 
 ## Licença
 
