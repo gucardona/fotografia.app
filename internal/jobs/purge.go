@@ -103,6 +103,10 @@ func PurgeOne(ctx context.Context, store storage.Store, db *sql.DB, thumbDir str
 		slog.ErrorContext(ctx, "purge: object deleted but the asset is no longer in the trash", "asset", id, "key", key)
 		return fmt.Errorf("asset %d was restored while it was being purged", id)
 	}
+	// SQLite reuses ids: a link to this photo must die with it, or it would open the next photo that gets the id
+	if _, err := tx.ExecContext(ctx, `UPDATE shares SET revoked_at = COALESCE(revoked_at, ?) WHERE target_type = 'asset' AND target_id = ?`, now.UTC().Format(_ts), id); err != nil {
+		return err
+	}
 	if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO purged (sha256, purged_at) VALUES (?, ?)`, sha, now.UTC().Format(_ts)); err != nil {
 		return err
 	}

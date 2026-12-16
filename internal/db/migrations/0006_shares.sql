@@ -1,7 +1,8 @@
 -- 0006_shares: the links that share a folder, an album or one photo with visitors (version 5 -> 6). Additive: it only
 -- creates a table. Only the SHA-256 of a token is stored (token_hash), never the token: the link is shown once, when it
 -- is made. target_id points at folders, albums or assets by target_type, with no foreign key (one column, three
--- tables); a target that is gone leaves a link that lists nothing. Failed password attempts are counted in memory,
+-- tables). SQLite reuses ids, so deleting an album or purging a photo revokes its links in the same transaction
+-- (no path deletes a folder). Failed password attempts are counted in memory,
 -- not here (see docs/decisions.md).
 --
 -- Rollback (the previous binary refuses schema version 6): stop the service, restore <db>.pre-v5.bak, which the

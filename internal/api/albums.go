@@ -135,12 +135,20 @@ func (s *Server) deleteAlbum(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	res, err := s.DB.ExecContext(r.Context(), `DELETE FROM albums WHERE id = ?`, id)
+	// SQLite reuses ids: the links to this album are revoked in the same transaction, or they would open the next album that gets the id
+	err = s.InTx(r.Context(), func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(r.Context(), `DELETE FROM albums WHERE id = ?`, id)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return httpx.ErrNotFound
+		}
+		_, err = tx.ExecContext(r.Context(), `UPDATE shares SET revoked_at = COALESCE(revoked_at, ?) WHERE target_type = 'album' AND target_id = ?`, s.Now().UTC().Format(httpx.TSLayout), id)
+		return err
+	})
 	if err != nil {
 		return err
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return httpx.ErrNotFound
 	}
 	w.WriteHeader(http.StatusNoContent)
 	return nil
