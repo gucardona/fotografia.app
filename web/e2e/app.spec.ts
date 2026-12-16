@@ -220,3 +220,105 @@ test("moves a folder to a new name and the objects follow", async ({ page, reque
   expect(bucket).toContain(`2024/2024-05_Movido-${name}/02-Exports/m.jpg`);
   expect(bucket).not.toContain(`2024-05_Mover-${name}/`);
 });
+
+// A link with a password, seen by a visitor in a browser that has no session: the wrong and then the right password,
+// thumbnails, a download, and the generic page once the admin revokes it. The bucket holds the one object that is downloaded.
+test("shares a folder with a password; a visitor with no session opens it, downloads, and the link dies when revoked", async ({ page, browser, request }, info) => {
+  const photo = readFileSync("../internal/thumbs/testdata/photo.jpg");
+  await request.put("http://127.0.0.1:18081/e2e-bucket/2026/2026-09_Serra-Catarinense/2026-09-06_Rio-do-Rastro/rio-01.jpg", { data: photo });
+  await signIn(page);
+  await page.getByRole("link", { name: /Serra Catarinense/ }).click();
+  await page.getByRole("button", { name: "Criar link" }).click();
+  const sheet = page.getByRole("dialog", { name: "Criar link" });
+  await sheet.getByLabel("Senha").fill("segredo-123");
+  await sheet.getByRole("button", { name: "JPEG" }).click();
+  await sheet.getByRole("button", { name: "Criar link" }).click();
+  await expect(sheet.getByText("Copie agora, o link não aparece de novo.")).toBeVisible();
+  const link = await sheet.getByLabel("Link").inputValue();
+  expect(link).toMatch(/\/s\/[\w-]{43}$/);
+  await sheet.getByRole("button", { name: "Concluir" }).click();
+
+  // the Links screen lists it, without the address
+  const nav = page.getByRole("navigation", { name: "Navegação" }).filter({ visible: true });
+  await nav.getByRole("link", { name: "Links" }).click();
+  await expect(page.getByText(/Pasta · Senha · JPEG · Sem localização/).first()).toBeVisible();
+  await expect(page.getByText(link.split("/s/")[1])).toHaveCount(0);
+  await page.screenshot({ path: `${shots}/${tag(page)}-links.png` });
+
+  const visitor = await browser.newContext({ ...info.project.use, extraHTTPHeaders: fakeIP() });
+  const v = await visitor.newPage();
+  await v.goto(new URL(link).pathname);
+  await expect(v.getByRole("heading", { name: "Este link é protegido por senha" })).toBeVisible();
+  await expect(v.getByRole("link", { name: /Ajustes|Galeria|Links/ })).toHaveCount(0); // nothing of the admin
+  await v.screenshot({ path: `${shots}/${tag(page)}-visitor-password.png` });
+  await v.getByLabel("Senha").fill("errada-errada");
+  await v.getByRole("button", { name: "Abrir" }).click();
+  await expect(v.getByRole("alert")).toHaveText("Não foi possível abrir o link com esta senha");
+  await v.getByLabel("Senha").fill("segredo-123");
+  await v.getByRole("button", { name: "Abrir" }).click();
+
+  await expect(v.getByRole("heading", { name: "Serra Catarinense" })).toBeVisible();
+  await expect(v.getByRole("heading", { name: "7 de setembro de 2026" })).toBeVisible();
+  await expect(v.getByRole("img", { name: "rio-01.jpg" })).toHaveJSProperty("naturalWidth", 640); // thumbnails come through the share's route
+  await expect(v.getByRole("link", { name: "Baixar tudo (ZIP)" })).toBeVisible();
+  await v.screenshot({ path: `${shots}/${tag(page)}-visitor-grid.png` });
+  expect((await visitor.cookies()).map((c) => c.name)).toEqual(["fotografia_share"]); // the only cookie, and not the session
+  await v.goto("/api/folders"); // the visitor's browser is no admin
+  await expect(v.locator("body")).toContainText("unauthenticated");
+  await v.goBack();
+
+  await v.getByRole("button", { name: "Abrir rio-01.jpg" }).click();
+  await expect(v.getByRole("dialog", { name: "rio-01.jpg" })).toBeVisible();
+  await v.screenshot({ path: `${shots}/${tag(page)}-visitor-viewer.png` });
+  const [download] = await Promise.all([v.waitForEvent("download"), v.getByRole("link", { name: "Baixar JPEG" }).click()]);
+  expect(download.suggestedFilename()).toBe("rio-01.jpg");
+  expect((await readFileSync((await download.path())!)).length).toBeGreaterThan(1000);
+  await v.keyboard.press("Escape");
+  await expect(v.getByRole("dialog")).toHaveCount(0);
+
+  await page.getByRole("button", { name: /^Revogar o link de Serra Catarinense/ }).first().click();
+  await page.getByRole("button", { name: /^Confirmar a revogação/ }).click();
+  await expect(page.getByText(/Revogado/).first()).toBeVisible();
+  await v.reload();
+  await expect(v.getByRole("heading", { name: "Este link não está disponível" })).toBeVisible();
+  await expect(v.getByRole("img")).toHaveCount(0);
+  await visitor.close();
+});
+
+// A link that ends by itself: it opens while it lives and gives the same generic page after its date.
+test("a link with an end date stops working once it passes", async ({ page, browser }, info) => {
+  await signIn(page);
+  const endsAt = Date.now() + 6000;
+  const res = await page.request.post("/api/shares", { data: { target_type: "folder", target_id: 2, can_download: "none", expires_at: new Date(endsAt).toISOString() } });
+  expect(res.status()).toBe(201);
+  const { path } = await res.json();
+  const visitor = await browser.newContext({ ...info.project.use, extraHTTPHeaders: fakeIP() });
+  const v = await visitor.newPage();
+  await v.goto(path);
+  await expect(v.getByRole("heading", { name: "Serra Catarinense" })).toBeVisible();
+  await expect(v.getByRole("link", { name: /Baixar/ })).toHaveCount(0); // view only
+  await v.waitForTimeout(Math.max(0, endsAt - Date.now()) + 500);
+  await v.reload();
+  await expect(v.getByRole("heading", { name: "Este link não está disponível" })).toBeVisible();
+  await visitor.close();
+});
+
+// "original" without strip_gps sends the browser to a presigned bucket URL: a navigation, so the CSP needs no change for it.
+test("an original download follows the redirect to the bucket", async ({ page, browser, request }, info) => {
+  const photo = readFileSync("../internal/thumbs/testdata/photo.jpg");
+  await request.put("http://127.0.0.1:18081/e2e-bucket/2026/2026-09_Serra-Catarinense/2026-09-06_Rio-do-Rastro/rio-01.jpg", { data: photo });
+  await signIn(page);
+  const res = await page.request.post("/api/shares", { data: { target_type: "asset", target_id: 1, can_download: "original", strip_gps: false } });
+  const { path } = await res.json();
+  const visitor = await browser.newContext({ ...info.project.use, extraHTTPHeaders: fakeIP() });
+  const v = await visitor.newPage();
+  await v.goto(path);
+  await expect(v.getByRole("heading", { name: "rio-01.jpg" })).toBeVisible();
+  await expect(v.getByRole("link", { name: "Baixar tudo (ZIP)" })).toHaveCount(0); // one photo has no ZIP
+  await v.getByRole("button", { name: "Abrir rio-01.jpg" }).click();
+  await v.getByRole("link", { name: "Baixar original" }).click();
+  // the fake bucket has no Content-Disposition (B2 does), so the browser shows the file instead of saving it
+  await v.waitForURL(/127\.0\.0\.1:18081\/e2e-bucket\/.*X-Amz-Expires=300/);
+  expect((await (await v.context().request.get(v.url())).body()).length).toBe(photo.length);
+  await visitor.close();
+});

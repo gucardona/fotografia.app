@@ -31,6 +31,20 @@ To report a vulnerability, use GitHub's private reporting (Security > Report a v
 
 - There is one admin and no sign-up and no invite flow: the account is created on the server with `fotografia admin set-password` (the password comes from stdin, at least 12 characters; running it again replaces the password and ends every session). Every route except `/healthz` and the login needs the session.
 
+**Sharing** (`internal/share`, `internal/api/shares.go`, `internal/api/visitor.go`)
+
+The visitor surface is the only public one besides the login: `/s/<token>` (the page) and `/api/s/<token>/...`. A visitor holds a link, not a session, and every route checks the link.
+
+- The token is 32 random bytes (base64url). Only its SHA-256 is stored, the lookup is by hash, and the admin sees the address once, at creation. The admin list never carries a token or a password.
+- One answer for everything that is not there: an unknown, revoked or expired link, an asset outside the link (another folder, trashed, hidden, removed from the album), a bad thumbnail size. Same status, same body. A trashed or hidden asset is never listed, served, downloaded or zipped. A revoke acts on the next request.
+- The password is bcrypt (cost like the login, 6 to 72 bytes). Until it is entered every route of the link, thumbnails and downloads included, answers 401 `password_required`. A right password sets a signed cookie scoped to that link's path; a cookie cannot open another link and cannot be edited.
+- Wrong passwords: 5 against a link, or from one address, lock both for 15 minutes (429 with `Retry-After`). Unknown tokens count against the address in the same way and answer like a wrong password, so the lock does not say whether a token exists. The counts are in memory. Every public route also has a budget of 1200 requests a minute per address. The address is the peer's, or `X-Forwarded-For` only from a proxy on loopback.
+- What a visitor learns about a photo: id, file name, kind, size in pixels and the day it was taken. Never the key, the folder path, the hash, the camera data or the position. The JSON has no field for them.
+- Downloads: `none` is a 403. `jpeg` sends a JPEG as it is, or the 1920 px preview of anything else. `original` redirects to a presigned URL that lives 5 minutes (under the 10 allowed), saved under a cleaned file name. With `strip_gps` (the default) no original that may hold a position leaves unstripped: JPEGs are rewritten without GPS tags by exiftool on a private temporary copy (fixed argv, `--`, a timeout, the shared two worker slots); anything else is refused. The ZIP streams in store mode with no temporary files, stops when the visitor leaves, and is cut (not ended cleanly) if a file fails half way.
+- Logs: the access log and the error log write `/api/s/:token/...`, never the token; passwords, cookies and presigned URLs are never logged (a test runs the flows and searches the log).
+- Browser: visitor responses carry `Referrer-Policy: no-referrer`, `X-Robots-Tag: noindex, nofollow` and `Cache-Control: private, no-store` (thumbnails `private, max-age=300`), and set no cookie but the unlock one. The CSP is unchanged: images come from the app's own origin and the original download is a navigation.
+- The visitor page is its own bundle (`web/src/visitor/`), which imports nothing of the admin; the SPA router keeps the admin routes out of `/s/`.
+
 **Data**
 
 - SQLite on the server, with daily local backups kept by the app.
@@ -50,7 +64,11 @@ To report a vulnerability, use GitHub's private reporting (Security > Report a v
 
 ## Known gaps
 
-- Nothing here covers shares, presigned URLs or thumbnails. Each of those tasks adds its threats (leaked link, guessed token, hotlinked thumbnail, GPS leak) before it ships.
+- A link is a bearer secret: whoever has it (and the password, if any) sees what it shows until it ends or is revoked. Passwords are not recoverable or changeable: make a new link.
+- The lock counts per address and per link, in memory: a visitor can lock a link for 15 minutes by guessing wrong on purpose (the price of the per-link limit), and a restart forgets the counts.
+- A visitor's thumbnails may sit in their browser for 5 minutes after a revoke (`max-age=300`).
+- exiftool removes the standard EXIF and XMP position tags; a position hidden in a maker note or a caption is not touched.
+- The visitor listing is one response (no paging): fine for thousands of photos per link.
 
 ## When to update this file
 
