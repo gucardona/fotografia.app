@@ -45,8 +45,9 @@ func TestPostIndexWithoutABucketIsA503WithTheErrorShape(t *testing.T) {
 
 func TestSettingsStatusCountsTheLibraryAndSaysIfTheBucketIsSet(t *testing.T) {
 	type status struct {
-		Bucket                                 bool
-		Folders, Assets, Trashed, Open_uploads int
+		Bucket                   bool
+		Folders, Assets, Trashed int
+		OpenUploads              int `json:"open_uploads"`
 	}
 	var st status
 	apitest.New(t).AddAdmin().Do("GET", "/api/settings/status", nil, 200, &st)
@@ -62,7 +63,7 @@ func TestSettingsStatusCountsTheLibraryAndSaysIfTheBucketIsSet(t *testing.T) {
 	c := app.AddAdmin()
 	c.Do("POST", "/api/index", nil, 200, nil)
 	c.Do("GET", "/api/settings/status", nil, 200, &st)
-	if !st.Bucket || st.Folders < 1 || st.Assets != 1 || st.Trashed != 0 || st.Open_uploads != 0 {
+	if !st.Bucket || st.Folders < 1 || st.Assets != 1 || st.Trashed != 0 || st.OpenUploads != 0 {
 		t.Fatalf("indexed app: %+v", st)
 	}
 }
