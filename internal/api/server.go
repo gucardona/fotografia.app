@@ -16,6 +16,7 @@ import (
 	"fotografia/internal/config"
 	"fotografia/internal/events"
 	"fotografia/internal/jobs"
+	"fotografia/internal/share"
 	"fotografia/internal/storage"
 	"fotografia/internal/thumbs"
 )
@@ -27,6 +28,12 @@ type Server struct {
 	// thumbs makes the thumbnails; bg tracks the runs the index starts, so tests and shutdown can wait for them.
 	thumbs *thumbs.Service
 	bg     sync.WaitGroup
+	// visits budgets the public routes per address; lock counts wrong link passwords per link and per address.
+	visits *httpx.RateLimiter
+	lock   *share.Lock
+	// streams holds a place for each public download or ZIP in progress; zips counts the ZIPs of each address.
+	streams chan struct{}
+	zips    zipCount
 	// indexing counts the index runs in progress; a folder move refuses to start while it is above zero.
 	indexing atomic.Int32
 	ctx      context.Context // lives as long as the server; Close cancels it
@@ -48,7 +55,8 @@ func New(db *sql.DB, cfg config.Config, bus *events.Bus, log *slog.Logger) *Serv
 		log.Error("mark interrupted moves", "err", err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	return &Server{Env: env, auth: auth.New(env, httpx.NewRateLimiter(10, 15*time.Minute)), thumbs: svc, ctx: ctx, cancel: cancel}
+	return &Server{Env: env, auth: auth.New(env, httpx.NewRateLimiter(10, 15*time.Minute)), thumbs: svc, ctx: ctx, cancel: cancel,
+		streams: make(chan struct{}, _maxStreams), visits: httpx.NewRateLimiter(1200, time.Minute), lock: &share.Lock{Now: func() time.Time { return env.Now() }}}
 }
 
 // Close cancels the background thumbnail runs and waits up to wait for them, so tools still running at shutdown
@@ -88,6 +96,8 @@ func (s *Server) Routes(spa fs.FS) http.Handler {
 	mux.Handle("DELETE /api/uploads/{id}", admin(s.abortUpload))
 	s.albumRoutes(mux, admin)
 	s.trashRoutes(mux, admin)
+	s.shareRoutes(mux, admin)
+	s.visitorRoutes(mux) // the one public surface besides the login: it checks the link, not a session
 
 	mux.HandleFunc("GET /healthz", s.healthz)
 	mux.Handle("/api/", public(func(http.ResponseWriter, *http.Request) error { return httpx.ErrNotFound }))

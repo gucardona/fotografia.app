@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router";
 import { useFolderAssets, useFolders } from "../api/queries";
 import type { FolderNode } from "../api/types";
 import { PageBar } from "../app/PageBar";
+import { ShareButton } from "../features/photos/ShareSheet";
 import { MoveSheet } from "../features/upload/MoveSheet";
 import { PhotoGrid } from "../features/photos/PhotoGrid";
 import { Viewer } from "../features/photos/Viewer";
@@ -33,6 +34,7 @@ export function Folder() {
       {q.data && assets.length === 0 && <div className="empty"><p>Nenhuma foto nesta pasta.</p></div>}
       <PhotoGrid assets={assets} onOpen={viewer.show} />
       {more && <div className="actions"><button type="button" className="btn ghost" disabled={q.isFetchingNextPage} onClick={more}>Carregar mais fotos</button></div>}
+      {folder && <div className="actions"><ShareButton target={{ type: "folder", id }} /></div>}
       {folder?.path.includes("/") && (
         <div className="actions"><button type="button" className="btn ghost" disabled={folder.moving} onClick={() => setMoving(true)}>Mover ou renomear</button></div>
       )}

@@ -199,3 +199,19 @@ dialog.viewer::backdrop { background: var(--scrim); }
   .viewer-stage { height: 100vh; height: 100dvh; }
   .viewer-panel { overflow: auto; padding: 24px; }
 }
+
+/* ---------- visitor page: /s/<token>, no admin chrome ---------- */
+.visitor { max-width: 980px; margin: 0 auto; padding: calc(24px + env(safe-area-inset-top)) 16px calc(40px + env(safe-area-inset-bottom)); }
+@media (min-width: 900px) { .visitor { padding: 56px 40px 64px; } }
+.visitor-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+.visitor-head .page-title { margin-top: 0; }
+.visitor-head p { margin: 0; }
+.visitor a.btn { display: inline-flex; align-items: center; min-height: 44px; text-decoration: none; }
+.visitor-lock { max-width: 380px; margin: 14vh auto 0; display: grid; gap: 4px; }
+.visitor-lock .page-title { margin-bottom: 16px; }
+.visitor-lock .btn { margin-top: 16px; min-height: 50px; }
+/* the visitor's viewer is only the photo, full screen; the download floats at the bottom */
+dialog.viewer.bare[open] { display: block; }
+dialog.viewer.bare .viewer-stage { height: 100vh; height: 100dvh; }
+.viewer-download { position: absolute; bottom: calc(16px + env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); z-index: 1; white-space: nowrap; }
+.link-meta { display: block; font-size: 13px; } /* the line under a link's name on the Links screen */

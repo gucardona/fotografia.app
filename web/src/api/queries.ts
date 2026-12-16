@@ -1,7 +1,7 @@
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { ApiError, api } from "./client";
-import type { Album, AssetDetail, AssetPage, FolderNode, Me, OpenUpload, TrashPage } from "./types";
+import type { Album, AssetDetail, AssetPage, FolderNode, Me, OpenUpload, Share, TrashPage } from "./types";
 
 export const useMe = () => useQuery({ queryKey: ["me"], queryFn: () => api.get<Me>("/me"), staleTime: 60_000 });
 
@@ -32,6 +32,8 @@ export const useTrash = () =>
     queryFn: ({ pageParam }) => api.get<TrashPage>(`/trash?cursor=${encodeURIComponent(pageParam)}`),
     getNextPageParam: (p) => p.next_cursor ?? undefined,
   });
+
+export const useShares = () => useQuery({ queryKey: ["shares"], queryFn: () => api.get<Share[]>("/shares") });
 
 export const useAlbums = () => useQuery({ queryKey: ["albums"], queryFn: () => api.get<Album[]>("/albums") });
 

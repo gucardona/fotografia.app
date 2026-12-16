@@ -118,11 +118,11 @@ func TestOpenCreatesTheBaseline(t *testing.T) {
 		}
 		tables = append(tables, n)
 	}
-	if got := strings.Join(tables, ","); got != "album_assets,albums,assets,folders,move_jobs,purged,sessions,skipped,uploads,users" {
-		t.Errorf("tables = %s, want album_assets,albums,assets,folders,move_jobs,purged,sessions,skipped,uploads,users", got)
+	if got := strings.Join(tables, ","); got != "album_assets,albums,assets,folders,move_jobs,purged,sessions,shares,skipped,uploads,users" {
+		t.Errorf("tables = %s, want album_assets,albums,assets,folders,move_jobs,purged,sessions,shares,skipped,uploads,users", got)
 	}
-	if v := count(t, d, `PRAGMA user_version`); v != 5 || v != latestVersion() {
-		t.Errorf("user_version = %d, want 5 (the baseline plus the library, albums, uploads and move_jobs migrations)", v)
+	if v := count(t, d, `PRAGMA user_version`); v != 6 || v != latestVersion() {
+		t.Errorf("user_version = %d, want 6 (the baseline plus the library, albums, uploads, move_jobs and shares migrations)", v)
 	}
 }
 
@@ -145,7 +145,7 @@ func TestOpenIsIdempotent(t *testing.T) {
 }
 
 func TestOpenRefusesUnknownVersions(t *testing.T) {
-	for _, v := range []int{6, 8} { // newer than this binary knows
+	for _, v := range []int{7, 9} { // newer than this binary knows
 		path := filepath.Join(testutil.TempDir(t), "t.db")
 		raw, err := sql.Open("sqlite", path)
 		if err != nil {
@@ -308,5 +308,24 @@ func TestMoveJobsMigrationRollback(t *testing.T) {
 	}
 	if count(t, d, `PRAGMA user_version`) != 4 || count(t, d, `SELECT COUNT(*) FROM uploads`) != 0 {
 		t.Error("the rollback should leave version 4 and the uploads table")
+	}
+}
+
+// A link keeps only the hash of its token (unique), refuses an unknown target type or download mode, and the rollback
+// the 0006 header documents leaves the version 5 tables.
+func TestSharesMigrationRollback(t *testing.T) {
+	d := openTemp(t)
+	const ins = `INSERT INTO shares (token_hash, target_type, target_id, can_download, created_at) VALUES (?, ?, 1, ?, 't')`
+	if _, err := d.Exec(ins, []byte("h1"), "folder", "none"); err != nil {
+		t.Fatal(err)
+	}
+	for name, args := range map[string][]any{"duplicate hash": {[]byte("h1"), "album", "none"}, "target type": {[]byte("h2"), "trash", "none"}, "download mode": {[]byte("h3"), "asset", "raw"}} {
+		if _, err := d.Exec(ins, args...); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	mustExec(t, d, `DROP TABLE shares; PRAGMA user_version = 5;`)
+	if count(t, d, `PRAGMA user_version`) != 5 || count(t, d, `SELECT COUNT(*) FROM move_jobs`) != 0 {
+		t.Error("the rollback should leave version 5 and the move_jobs table")
 	}
 }

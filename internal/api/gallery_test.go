@@ -20,6 +20,12 @@ import (
 func libApp(t *testing.T, tweak func(*config.Config)) (*apitest.App, *apitest.Client) {
 	t.Helper()
 	app := apitest.NewWith(t, tweak)
+	return app, seedLib(t, app)
+}
+
+// seedLib signs the admin in on app and fills it with the library libApp describes.
+func seedLib(t *testing.T, app *apitest.App) *apitest.Client {
+	t.Helper()
 	c := app.AddAdmin()
 	db := app.Server().DB
 	for _, q := range []string{
@@ -38,7 +44,7 @@ func libApp(t *testing.T, tweak func(*config.Config)) (*apitest.App, *apitest.Cl
 			t.Fatal(err)
 		}
 	}
-	return app, c
+	return c
 }
 
 type item struct {

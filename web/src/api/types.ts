@@ -99,3 +99,24 @@ export interface OpenUpload {
   part_size: number;
   created_at: string;
 }
+
+/** A link of GET /api/shares. The token is never listed: it exists only in the answer that created the link. */
+export interface Share {
+  id: number;
+  target_type: "folder" | "album" | "asset";
+  target_id: number;
+  /** Empty when the folder, album or photo is gone. */
+  target_name: string;
+  created_at: string;
+  expires_at: string | null;
+  revoked_at: string | null;
+  has_password: boolean;
+  can_download: "none" | "jpeg" | "original";
+  strip_gps: boolean;
+}
+
+/** The answer of POST /api/shares: `path` (/s/<token>) is shown once. */
+export interface ShareCreated {
+  share: Share;
+  path: string;
+}
