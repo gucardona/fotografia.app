@@ -12,7 +12,7 @@ Walking skeleton: sign in as the one admin, an empty Galeria with the four desti
 
 ## Stack
 
-- Go (1.26 or later), `net/http` with the Go 1.22+ router, `log/slog`
+- Go (1.27 or later), `net/http` with the Go 1.22+ router, `log/slog`
 - SQLite through `modernc.org/sqlite` (pure Go, no CGO)
 - Sessions in an httpOnly cookie, passwords hashed with bcrypt
 - Web app: React, Vite and TypeScript, in `web/`

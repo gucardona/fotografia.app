@@ -120,3 +120,22 @@ export interface ShareCreated {
   share: Share;
   path: string;
 }
+
+/** GET /settings/status: what Ajustes shows. */
+export interface SettingsStatus {
+  bucket: boolean;
+  folders: number;
+  assets: number;
+  trashed: number;
+  open_uploads: number;
+}
+
+/** POST /index: what the index run changed. */
+export interface IndexResult {
+  added: number;
+  changed: number;
+  hidden: number;
+  moved: number;
+  duplicates: number;
+  failed: number;
+}
