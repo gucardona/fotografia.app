@@ -11,6 +11,7 @@ type RateLimiter struct {
 	max    int
 	window time.Duration
 	hits   map[string][]time.Time
+	next   time.Time // when the next sweep of idle keys is due
 }
 
 // NewRateLimiter returns a limiter that allows limit attempts per key within window.
@@ -23,6 +24,14 @@ func (l *RateLimiter) Allow(key string) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := time.Now()
+	if !now.Before(l.next) { // addresses that stopped coming would otherwise stay in the map for ever
+		for k, v := range l.hits {
+			if len(v) == 0 || now.Sub(v[len(v)-1]) >= l.window {
+				delete(l.hits, k)
+			}
+		}
+		l.next = now.Add(l.window)
+	}
 	kept := l.hits[key][:0]
 	for _, t := range l.hits[key] {
 		if now.Sub(t) < l.window {
