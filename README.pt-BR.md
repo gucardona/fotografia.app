@@ -12,7 +12,7 @@ Esqueleto funcional: entrar como o único admin, uma Galeria vazia com os quatro
 
 ## Stack
 
-- Go (1.26 ou mais novo), `net/http` com o roteador do Go 1.22+, `log/slog`
+- Go (1.27 ou mais novo), `net/http` com o roteador do Go 1.22+, `log/slog`
 - SQLite via `modernc.org/sqlite` (Go puro, sem CGO)
 - Sessão em cookie httpOnly, senhas com bcrypt
 - App web: React, Vite e TypeScript, em `web/`

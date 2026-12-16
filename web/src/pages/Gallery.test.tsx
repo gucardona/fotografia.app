@@ -64,8 +64,11 @@ describe("Folder", () => {
     expect((within(viewer).getByRole("button", { name: "Foto anterior" }) as HTMLButtonElement).disabled).toBe(true);
     within(viewer).getByRole("button", { name: "Próxima foto" }).click();
     expect(await screen.findByRole("dialog", { name: "rio.jpg" })).toBeTruthy();
-    document.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft" }));
-    expect(await screen.findByRole("dialog", { name: "a.jpg" })).toBeTruthy();
+    // the key listener is re-bound by an effect after the photo changes: press until it is, instead of racing it
+    await waitFor(() => {
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft" }));
+      expect(screen.getByRole("dialog", { name: "a.jpg" })).toBeTruthy();
+    });
   });
 
   it("toggles the favorite and tells the API", async () => {
