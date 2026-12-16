@@ -329,6 +329,7 @@ test("Ajustes shows the bucket status and Indexar agora reports the counts", asy
   await expect(page.getByText("Armazenamento configurado")).toBeVisible();
   await expect(page.getByRole("button", { name: "Indexar agora" })).toBeEnabled();
   await page.screenshot({ path: `${shots}/${tag(page)}-ajustes.png` });
+  // Relies on playwright.config.ts: workers 1, fullyParallel false, the mobile project last, and this test last in the file.
   // The seeded photos have no object in the fake bucket, so an index run hides or rewrites them and breaks the
   // tests after it. Only the phone project runs last, so only it presses the button.
   if (tag(page) !== "phone") return;

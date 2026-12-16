@@ -37,6 +37,7 @@ export function Settings() {
     <>
       <PageBar title="Ajustes" />
       <p className="muted">{user.name}</p>
+      {status.isPending && <div className="skeleton" />}
       {status.isError && <p className="error" role="alert">Não foi possível carregar o estado do armazenamento.</p>}
       {s && (
         <section className="list-group" aria-label="Armazenamento">
@@ -49,7 +50,7 @@ export function Settings() {
           </ul>
           <p className="muted">Chave do B2 e regra de CORS (sem ela, os envios falham com "não devolveu o ETag"): docs/ops/b2-setup.md.</p>
           <button type="button" className="btn" disabled={busy || !s.bucket} onClick={() => void index()}>Indexar agora</button>
-          {result && <p role="status">{summary(result)}</p>}
+          <p role="status">{result ? summary(result) : ""}</p>
         </section>
       )}
       {error && <p className="error" role="alert">{error}</p>}

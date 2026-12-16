@@ -31,7 +31,8 @@ describe("Settings", () => {
     });
     renderApp(<Settings />);
     await userEvent.click(await screen.findByRole("button", { name: "Indexar agora" }));
-    const res = await screen.findByRole("status");
+    const res = await screen.findByRole("status"); // mounted empty, filled when the result arrives
+    await waitFor(() => expect(res.textContent).toContain("5 novos"));
     expect(res.textContent).toContain("5 novos");
     expect(res.textContent).toContain("1 alterado");
     expect(res.textContent).toContain("2 movidos");
