@@ -191,7 +191,7 @@ func TestMoveFolderCopiesVerifiesUpdatesThenDeletes(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := jobs.MoveFolder(context.Background(), st, d, fid, "2026/2026-09_Serra-Azul"); err != nil {
+	if err := jobs.MoveFolder(context.Background(), st, d, fid, "2026/2026-09_Serra Azul"); err != nil { // sanitized on the way
 		t.Fatal(err)
 	}
 	moved := strings.Replace(_day1, "Serra", "Serra-Azul", 1)
@@ -284,7 +284,6 @@ func TestMoveFolderRefuses(t *testing.T) {
 	}{
 		"into itself":           {ev, "2026/2026-09_Serra/2026-09-08_X", false},
 		"not in the layout":     {ev, "../etc", false},
-		"not sanitized":         {ev, "2026/2026-09_Serra Azul", false},
 		"the same place":        {ev, "2026/2026-09_Serra", false},
 		"a folder that exists":  {day, "2026/2026-09_Lua/2026-09-06_Rio", true},
 		"a key in the bucket":   {ev, "2026/2026-09_Azul", true},

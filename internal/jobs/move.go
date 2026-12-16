@@ -41,71 +41,66 @@ type moveItem struct {
 // subtree lists a folder and everything under it, with the folder id as its first parameter.
 const subtree = `WITH RECURSIVE sub(id) AS (SELECT ? UNION ALL SELECT f.id FROM folders f JOIN sub ON f.parent_id = sub.id)`
 
-// plan checks a move against the library only (no bucket calls) and lists what it would touch. A folder that does
-// not exist is a sql.ErrNoRows.
-func plan(ctx context.Context, db *sql.DB, folderID int64, newPath string) (old string, items []moveItem, err error) {
+// plan checks a move against the library only (no bucket calls) and lists what it would touch. newPath comes back
+// sanitized (library.CleanFolder). A folder that does not exist is a sql.ErrNoRows.
+func plan(ctx context.Context, db *sql.DB, folderID int64, newPath string) (old, clean string, items []moveItem, err error) {
 	if err = db.QueryRowContext(ctx, `SELECT path FROM folders WHERE id = ?`, folderID).Scan(&old); err != nil {
-		return "", nil, err
+		return "", "", nil, err
 	}
 	if p, ok := library.ParseKey(old + "/x.jpg"); !ok || p.Preset {
-		return "", nil, &Refused{Msg: "Esta pasta não pode ser movida"}
+		return "", "", nil, &Refused{Msg: "Esta pasta não pode ser movida"}
 	}
+	newPath, ok := library.CleanFolder(newPath)
 	switch {
-	case !library.ValidFolder(newPath):
-		return "", nil, &Refused{Msg: "O novo lugar precisa seguir o padrão ano/AAAA-MM_Evento/AAAA-MM-DD_Local, sem acentos nem espaços"}
+	case !ok:
+		return "", "", nil, &Refused{Msg: "O novo lugar precisa seguir o padrão ano/AAAA-MM_Evento/AAAA-MM-DD_Local"}
 	case newPath == old:
-		return "", nil, &Refused{Msg: "A pasta já está nesse lugar"}
+		return "", "", nil, &Refused{Msg: "A pasta já está nesse lugar"}
 	case strings.HasPrefix(newPath, old+"/"):
-		return "", nil, &Refused{Msg: "Não dá para mover uma pasta para dentro dela mesma"}
+		return "", "", nil, &Refused{Msg: "Não dá para mover uma pasta para dentro dela mesma"}
 	}
 	var taken int
 	if err = db.QueryRowContext(ctx, `SELECT COUNT(*) FROM folders WHERE path = ?`, newPath).Scan(&taken); err != nil {
-		return "", nil, err
+		return "", "", nil, err
 	} else if taken > 0 {
-		return "", nil, &Refused{Msg: "Já existe uma pasta nesse lugar", Conflict: true}
+		return "", "", nil, &Refused{Msg: "Já existe uma pasta nesse lugar", Conflict: true}
 	}
 	rows, err := db.QueryContext(ctx, subtree+` SELECT id, key, size, hidden FROM assets WHERE folder_id IN sub ORDER BY id`, folderID)
 	if err != nil {
-		return "", nil, err
+		return "", "", nil, err
 	}
 	defer rows.Close() //nolint:errcheck // read-only
 	mine := map[string]bool{}
 	for rows.Next() {
 		var it moveItem
 		if err = rows.Scan(&it.id, &it.from, &it.size, &it.hidden); err != nil {
-			return "", nil, err
+			return "", "", nil, err
 		}
 		if !strings.HasPrefix(it.from, old+"/") {
-			return "", nil, fmt.Errorf("asset %d: key %q is not under %q", it.id, it.from, old)
+			return "", "", nil, fmt.Errorf("asset %d: key %q is not under %q", it.id, it.from, old)
 		}
 		if it.to = newPath + it.from[len(old):]; !it.hidden && it.size > _maxCopy {
-			return "", nil, &Refused{Msg: "Há arquivos maiores que 5 GB nesta pasta, que o armazenamento não copia de uma vez"}
+			return "", "", nil, &Refused{Msg: "Há arquivos maiores que 5 GB nesta pasta, que o armazenamento não copia de uma vez"}
 		}
 		if p, ok := library.ParseKey(it.to); !ok || p.Preset {
-			return "", nil, &Refused{Msg: "Os arquivos não caberiam no padrão da biblioteca nesse lugar"}
+			return "", "", nil, &Refused{Msg: "Os arquivos não caberiam no padrão da biblioteca nesse lugar"}
 		}
 		mine[strings.ToLower(it.from)] = true
 		items = append(items, it)
 	}
 	if err = rows.Err(); err != nil {
-		return "", nil, err
+		return "", "", nil, err
 	}
 	for _, it := range items {
 		var k string
 		err := db.QueryRowContext(ctx, `SELECT key FROM assets WHERE key = ? COLLATE NOCASE`, it.to).Scan(&k)
 		if err == nil && !mine[strings.ToLower(k)] {
-			return "", nil, &Refused{Msg: "Já existe um arquivo com o mesmo nome no destino: " + path.Base(it.to), Conflict: true}
+			return "", "", nil, &Refused{Msg: "Já existe um arquivo com o mesmo nome no destino: " + path.Base(it.to), Conflict: true}
 		} else if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return "", nil, err
+			return "", "", nil, err
 		}
 	}
-	return old, items, nil
-}
-
-// CheckMove runs the checks of MoveFolder that need only the library, so the API can refuse at once.
-func CheckMove(ctx context.Context, db *sql.DB, folderID int64, newPath string) error {
-	_, _, err := plan(ctx, db, folderID, newPath)
-	return err
+	return old, newPath, items, nil
 }
 
 // MoveFolder moves a folder and everything under it to newPath (B2 has no rename): it copies every object to the
@@ -116,7 +111,7 @@ func CheckMove(ctx context.Context, db *sql.DB, folderID int64, newPath string) 
 // or the library refuses the move. If anything fails before the commit the originals stay, the copies this call made
 // are deleted and the library does not change.
 func MoveFolder(ctx context.Context, store storage.Store, db *sql.DB, folderID int64, newPath string) (err error) {
-	old, items, err := plan(ctx, db, folderID, newPath)
+	old, newPath, items, err := plan(ctx, db, folderID, newPath)
 	if err != nil {
 		return err
 	}
@@ -240,11 +235,12 @@ func commitMove(ctx context.Context, db *sql.DB, folderID int64, old, newPath st
 
 // StartMove queues a move after the library-only checks, or ErrBusy while another is unfinished, and returns the job id.
 func StartMove(ctx context.Context, db *sql.DB, folderID int64, newPath string) (int64, error) {
-	if err := CheckMove(ctx, db, folderID, newPath); err != nil {
+	_, newPath, _, err := plan(ctx, db, folderID, newPath)
+	if err != nil {
 		return 0, err
 	}
 	var id int64
-	err := db.QueryRowContext(ctx, `INSERT INTO move_jobs (folder_id, new_path, created_at) VALUES (?, ?, ?) RETURNING id`,
+	err = db.QueryRowContext(ctx, `INSERT INTO move_jobs (folder_id, new_path, created_at) VALUES (?, ?, ?) RETURNING id`,
 		folderID, newPath, time.Now().UTC().Format(_ts)).Scan(&id)
 	if err != nil && strings.Contains(err.Error(), "UNIQUE constraint") {
 		return 0, ErrBusy
