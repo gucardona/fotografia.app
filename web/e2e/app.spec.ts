@@ -88,7 +88,7 @@ test("opens a folder and a photo, favorites it and puts it in a new album", asyn
   await page.getByRole("button", { name: "Abrir rio-02.jpg" }).click();
   await page.getByRole("button", { name: "Adicionar a um álbum" }).click();
   await page.getByRole("dialog", { name: "Adicionar a um álbum" }).getByRole("button", { name: /Serra/ }).click();
-  await expect(page.getByText("Foto adicionada a Serra")).toBeVisible();
+  await expect(page.getByText("Foto adicionada a Serra").first()).toBeVisible(); // the page and the closing sheet each have a toast region
   await page.keyboard.press("Escape");
 
   await nav.getByRole("link", { name: "Álbuns" }).click();

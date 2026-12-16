@@ -54,11 +54,11 @@ Turn on Default Encryption (SSE-B2) for the bucket. Transport is HTTPS only; the
 
 ## 6. The PC sync key
 
-The folder sync from the PC uses its own key, named `fotografia-pc-sync`, on the same bucket, with `listFiles`, `readFiles` and `writeFiles` and without `deleteFiles`: a bug or a mistaken sync on the PC cannot delete from the bucket. It never goes on the VPS. Task 10 describes the sync.
+The folder sync from the PC uses its own key, named `fotografia-pc-sync`, on the same bucket, with `listFiles`, `readFiles` and `writeFiles` and without `deleteFiles`: a bug or a mistaken sync on the PC cannot delete from the bucket. It never goes on the VPS. [sync.md](sync.md) describes the sync.
 
 Create it with the CLI: `b2 key create --bucket <bucket> fotografia-pc-sync listFiles,readFiles,writeFiles`. UNVERIFIED ASSUMPTION, verify on the real bucket: S3 clients may also need `listAllBucketNames` (rclone often calls ListBuckets). If the first rclone run fails with an access error, add that capability.
 
-Without `deleteFiles` the sync must use `rclone copy`, never `rclone sync` (which deletes at the destination and would fail or half-run). Task 10 uses `copy`.
+Without `deleteFiles` the sync must use `rclone copy`, never `rclone sync` (which deletes at the destination and would fail or half-run). `scripts/sync.ps1` uses `copy`.
 
 ## 7. Verify
 
