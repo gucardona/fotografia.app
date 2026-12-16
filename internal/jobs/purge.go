@@ -76,6 +76,13 @@ func PurgeOne(ctx context.Context, store storage.Store, db *sql.DB, thumbDir str
 	} else if live > 0 { // guard: the unique key makes it unlikely, but a live row's object is never deleted
 		return fmt.Errorf("key %q is also used by a live asset", key)
 	}
+	// look again right before the delete: a restore since the read above must keep the object
+	var still int
+	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM assets WHERE id = ? AND key = ? AND deleted_at IS NOT NULL`, id, key).Scan(&still); err != nil {
+		return err
+	} else if still == 0 {
+		return sql.ErrNoRows
+	}
 	if err := store.Delete(ctx, key); err != nil {
 		return err
 	}
@@ -87,18 +94,20 @@ func PurgeOne(ctx context.Context, store storage.Store, db *sql.DB, thumbDir str
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback() //nolint:errcheck // a no-op after Commit
+	defer tx.Rollback()                                                                                                //nolint:errcheck // a no-op after Commit
+	res, err := tx.ExecContext(ctx, `DELETE FROM assets WHERE id = ? AND key = ? AND deleted_at IS NOT NULL`, id, key) // album entries go with it (cascade)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 { // restored after the check: the object is gone and the row lives
+		slog.ErrorContext(ctx, "purge: object deleted but the asset is no longer in the trash", "asset", id, "key", key)
+		return fmt.Errorf("asset %d was restored while it was being purged", id)
+	}
 	if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO purged (sha256, purged_at) VALUES (?, ?)`, sha, now.UTC().Format(_ts)); err != nil {
 		return err
 	}
-	for _, q := range []string{
-		`DELETE FROM album_assets WHERE asset_id = ?`,
-		`UPDATE folders SET cover_asset_id = NULL WHERE cover_asset_id = ?`,
-		`DELETE FROM assets WHERE id = ?`,
-	} {
-		if _, err := tx.ExecContext(ctx, q, id); err != nil {
-			return err
-		}
+	if _, err := tx.ExecContext(ctx, `UPDATE folders SET cover_asset_id = NULL WHERE cover_asset_id = ?`, id); err != nil {
+		return err
 	}
 	return tx.Commit()
 }

@@ -189,7 +189,7 @@ func loadSkipped(ctx context.Context, db *sql.DB) (map[string]skip, error) {
 	return out, rows.Err()
 }
 
-// load reads every asset into a map by key and a map by content of the live (not trashed) ones.
+// load reads every asset into a map by key and a map by content (live rows first, then trashed ones).
 func load(ctx context.Context, db *sql.DB) (byKey, byHash map[string]row, err error) {
 	rows, err := db.QueryContext(ctx, `SELECT id, key, etag, size, sha256, hidden, deleted_at IS NULL FROM assets`)
 	if err != nil {
@@ -203,7 +203,9 @@ func load(ctx context.Context, db *sql.DB) (byKey, byHash map[string]row, err er
 			return nil, nil, err
 		}
 		byKey[r.key] = r
-		if r.live {
+		// a trashed row is a twin too (a leftover copy of a moved or trashed photo must not come back as a live row),
+		// but a live one is preferred when the content is in both
+		if old, ok := byHash[r.sha]; r.live || !ok || !old.live {
 			byHash[r.sha] = r
 		}
 	}

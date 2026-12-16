@@ -156,6 +156,10 @@ func (s *Server) moveFolder(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	job, err := jobs.StartMove(r.Context(), s.DB, id, in.NewPath)
+	if err == nil && s.indexing.Load() > 0 { // the job row is already the lock the index looks at; undo it
+		_, _ = s.DB.ExecContext(r.Context(), `DELETE FROM move_jobs WHERE id = ?`, job)
+		return httpx.ErrConflict("A biblioteca está sendo sincronizada. Tente mover a pasta quando terminar")
+	}
 	var ref *jobs.Refused
 	switch {
 	case errors.As(err, &ref) && ref.Conflict:

@@ -132,6 +132,11 @@ func MoveFolder(ctx context.Context, store storage.Store, db *sql.DB, folderID i
 			return
 		}
 		for _, k := range copied { // only keys this call made: the loop above proved none existed
+			var used int
+			if qerr := db.QueryRowContext(context.WithoutCancel(ctx), `SELECT COUNT(*) FROM assets WHERE key = ?`, k).Scan(&used); qerr != nil || used > 0 {
+				slog.Error("move: copy kept, a library row points at it", "key", k, "err", qerr) // never delete an object a row uses
+				continue
+			}
 			if derr := store.Delete(context.WithoutCancel(ctx), k); derr != nil {
 				slog.Warn("move: partial copy left in the bucket", "key", k, "err", derr)
 			}
@@ -249,27 +254,41 @@ func StartMove(ctx context.Context, db *sql.DB, folderID int64, newPath string) 
 }
 
 // RunMove runs a queued job to the end and records how it ended; call it in the background. It finishes the
-// record even when ctx is cancelled (shutdown), as a failure.
+// record even when ctx is cancelled (shutdown), as a failure, and also when it cannot start, so one stuck job never
+// blocks the next move.
 func RunMove(ctx context.Context, store storage.Store, db *sql.DB, jobID int64) {
+	finish := func(status, msg string) {
+		if _, err := db.ExecContext(context.WithoutCancel(ctx), `UPDATE move_jobs SET status = ?, error = ?, finished_at = ? WHERE id = ? AND status IN ('queued','running')`,
+			status, msg, time.Now().UTC().Format(_ts), jobID); err != nil {
+			slog.ErrorContext(ctx, "move: cannot record the end", "job", jobID, "err", err)
+		}
+	}
 	var folderID int64
 	var newPath string
 	if err := db.QueryRowContext(ctx, `SELECT folder_id, new_path FROM move_jobs WHERE id = ? AND status = 'queued'`, jobID).Scan(&folderID, &newPath); err != nil {
 		slog.ErrorContext(ctx, "move: job not found", "job", jobID, "err", err)
+		finish("failed", err.Error())
 		return
 	}
 	if _, err := db.ExecContext(ctx, `UPDATE move_jobs SET status = 'running' WHERE id = ?`, jobID); err != nil {
 		slog.ErrorContext(ctx, "move: cannot start", "job", jobID, "err", err)
+		finish("failed", err.Error())
 		return
 	}
-	status, msg := "done", ""
 	if err := MoveFolder(ctx, store, db, folderID, newPath); err != nil {
 		slog.ErrorContext(ctx, "move failed", "job", jobID, "err", err)
-		status, msg = "failed", err.Error()
+		finish("failed", err.Error())
+		return
 	}
-	if _, err := db.ExecContext(context.WithoutCancel(ctx), `UPDATE move_jobs SET status = ?, error = ?, finished_at = ? WHERE id = ?`,
-		status, msg, time.Now().UTC().Format(_ts), jobID); err != nil {
-		slog.ErrorContext(ctx, "move: cannot record the end", "job", jobID, "err", err)
-	}
+	finish("done", "")
+}
+
+// MoveActive reports whether a move is queued or running. The index must not run then: it would see the half-made
+// copies and the old objects as separate files.
+func MoveActive(ctx context.Context, db *sql.DB) (bool, error) {
+	var n int
+	err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM move_jobs WHERE status IN ('queued','running')`).Scan(&n)
+	return n > 0, err
 }
 
 // FailInterrupted marks the jobs a restart left unfinished as failed, so nothing hangs in "movendo…".

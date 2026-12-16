@@ -185,3 +185,32 @@ func TestMoveFolderEndpoint(t *testing.T) {
 	}
 	c.Do("GET", "/api/move-jobs/9999", nil, 404, nil)
 }
+
+func TestIndexAndFolderMoveExcludeEachOther(t *testing.T) {
+	app, c, fake := newUploadApp(t)
+	fake.Put(_day+"/a.jpg", []byte("aaa"))
+	c.Do("POST", "/api/index", nil, 200, nil)
+	var folders []*node
+	c.Do("GET", "/api/folders", nil, 200, &folders)
+	url := fmt.Sprintf("/api/folders/%d/move", folders[0].Children[0].ID)
+
+	release := app.Server().HoldIndex() // an index run in progress
+	c.Do("POST", url, map[string]string{"newPath": "2026/2026-09_Azul"}, 409, nil)
+	if apitest.CountRows(t, app, `SELECT COUNT(*) FROM move_jobs`) != 0 {
+		t.Error("a refused move must not leave a job behind")
+	}
+	release()
+
+	if _, err := app.Server().DB.Exec(`INSERT INTO move_jobs (folder_id, new_path, status, created_at) VALUES (?, 'x', 'queued', 't')`, folders[0].Children[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	var e struct{ Error struct{ Message string } }
+	c.Do("POST", "/api/index", nil, 409, &e)
+	if !strings.Contains(e.Error.Message, "movida") {
+		t.Errorf("message = %q", e.Error.Message)
+	}
+	if _, err := app.Server().DB.Exec(`UPDATE move_jobs SET status = 'done'`); err != nil {
+		t.Fatal(err)
+	}
+	c.Do("POST", "/api/index", nil, 200, nil)
+}

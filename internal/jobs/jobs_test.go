@@ -365,3 +365,181 @@ func TestMoveJobs(t *testing.T) {
 		t.Errorf("job = %s %q, want failed, interrompido", status, msg)
 	}
 }
+
+// hook runs fn after the n-th Copy, and fails the Copies of the keys in fail from then on.
+type hook struct {
+	storage.Store
+	n, at  int
+	fn     func()
+	fail   map[string]bool
+	sizeUp bool // Stat of a moved key lies about the size
+	onDel  func()
+}
+
+func (h *hook) Copy(ctx context.Context, from, to string) error {
+	if h.fail[to] {
+		return errors.New("boom")
+	}
+	err := h.Store.Copy(ctx, from, to)
+	if h.n++; h.n == h.at && h.fn != nil {
+		h.fn()
+	}
+	return err
+}
+
+func (h *hook) Stat(ctx context.Context, key string) (storage.Object, error) {
+	o, err := h.Store.Stat(ctx, key)
+	if h.sizeUp && err == nil && strings.Contains(key, "Azul") {
+		o.Size++
+	}
+	return o, err
+}
+
+func (h *hook) Delete(ctx context.Context, key string) error {
+	if h.onDel != nil {
+		h.onDel()
+	}
+	return h.Store.Delete(ctx, key)
+}
+
+func serraID(t *testing.T, d *sql.DB, p string) (n int64) {
+	t.Helper()
+	if err := d.QueryRow(`SELECT id FROM folders WHERE path = ?`, p).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func TestPurgeOfAnAssetRestoredMidDeleteIsAnErrorAndKeepsTheRow(t *testing.T) {
+	_, st, d := setup(t)
+	now := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+	a := id(t, d, _day1+"a.jpg")
+	exec(t, d, `UPDATE assets SET deleted_at = ? WHERE id = ?`, now.AddDate(0, 0, -40).Format(_ts), a)
+	h := &hook{Store: st.Store, onDel: func() { exec(t, d, `UPDATE assets SET deleted_at = NULL WHERE id = ?`, a) }} // the restore lands between the check and the delete
+	n, err := jobs.Purge(context.Background(), h, d, testutil.TempDir(t), now)
+	if n != 0 || err == nil {
+		t.Fatalf("Purge = %d, %v; want 0 and an error", n, err)
+	}
+	if count(t, d, `SELECT COUNT(*) FROM assets WHERE id = ? AND deleted_at IS NULL`, a) != 1 || count(t, d, `SELECT COUNT(*) FROM purged`) != 0 {
+		t.Error("the restored asset must stay live and its hash must not be remembered")
+	}
+}
+
+func TestRollbackKeepsACopyThatARowPointsAt(t *testing.T) {
+	fake, st, d := setup(t)
+	ev := serraID(t, d, "2026/2026-09_Serra")
+	h := &hook{Store: st.Store, at: 1, fail: map[string]bool{"2026/2026-09_Azul/2026-09-07_Lago/c.jpg": true}}
+	h.fn = func() { // a row now uses the key just copied
+		exec(t, d, `INSERT INTO assets (folder_id, key, kind, sha256, size, etag) VALUES (?, '2026/2026-09_Azul/2026-09-06_Rio/01-Originals/a.jpg', 'photo', 'zz', 1, '')`, ev)
+	}
+	if err := jobs.MoveFolder(context.Background(), h, d, ev, "2026/2026-09_Azul"); err == nil {
+		t.Fatal("want the copy error")
+	}
+	if _, ok := fake.Data("2026/2026-09_Azul/2026-09-06_Rio/01-Originals/a.jpg"); !ok {
+		t.Error("an object a row points at was deleted by the rollback")
+	}
+	if _, ok := fake.Data("2026/2026-09_Azul/2026-09-06_Rio/01-Originals/b.jpg"); ok {
+		t.Error("an unreferenced partial copy was left")
+	}
+}
+
+func TestIndexDoesNotBringATrashedPhotoBackAfterAMove(t *testing.T) {
+	fake, st, d := setup(t)
+	a := id(t, d, _day1+"a.jpg")
+	exec(t, d, `UPDATE assets SET deleted_at = '2026-12-01T00:00:00Z' WHERE id = ?`, a)
+	st.failDelete[_day1+"a.jpg"] = true // the old key stays
+	if err := jobs.MoveFolder(context.Background(), st, d, serraID(t, d, "2026/2026-09_Serra"), "2026/2026-09_Azul"); err != nil {
+		t.Fatal(err)
+	}
+	// a copy an interrupted move left, of the same trashed content
+	fake.Put("2026/2026-09_Lua/2026-09-06_Rio/a.jpg", []byte("aaa"))
+	r, err := library.Index(context.Background(), st, d)
+	if err != nil || r.Duplicates != 2 || r.Added != 0 {
+		t.Errorf("index = %+v, %v; want the two leftovers as duplicates", r, err)
+	}
+	if count(t, d, `SELECT COUNT(*) FROM assets WHERE sha256 = ?`, sum("aaa")) != 1 || count(t, d, `SELECT COUNT(*) FROM assets WHERE id = ? AND deleted_at IS NOT NULL AND key LIKE '%Azul%'`, a) != 1 {
+		t.Error("the trashed photo must stay one trashed row at its new key")
+	}
+	if _, err := d.Exec(`UPDATE assets SET deleted_at = NULL WHERE id = ?`, a); err != nil {
+		t.Errorf("restoring it: %v", err)
+	}
+}
+
+func TestMoveFolderCommitFailureRemovesTheCopies(t *testing.T) {
+	fake, st, d := setup(t)
+	ev := serraID(t, d, "2026/2026-09_Serra")
+	h := &hook{Store: st.Store, at: 3, fn: func() { // an upload lands in the folder after the list was read
+		exec(t, d, `INSERT INTO assets (folder_id, key, kind, sha256, size, etag) VALUES (?, ?, 'photo', 'new', 1, '')`, ev, "2026/2026-09_Serra/d.jpg")
+	}}
+	err := jobs.MoveFolder(context.Background(), h, d, ev, "2026/2026-09_Azul")
+	if err == nil || !strings.Contains(err.Error(), "mudou durante") {
+		t.Fatalf("err = %v", err)
+	}
+	for _, k := range []string{_day1 + "a.jpg", _day1 + "b.jpg", _day2 + "c.jpg"} {
+		if _, ok := fake.Data(k); !ok {
+			t.Errorf("%s was deleted", k)
+		}
+	}
+	if count(t, d, `SELECT COUNT(*) FROM assets WHERE key LIKE '%Azul%'`) != 0 || count(t, d, `SELECT COUNT(*) FROM folders WHERE path LIKE '%Azul%'`) != 0 {
+		t.Error("the library changed")
+	}
+	if _, ok := fake.Data("2026/2026-09_Azul/2026-09-07_Lago/c.jpg"); ok {
+		t.Error("the copies were left in the bucket")
+	}
+}
+
+func TestMoveFolderStatSizeMismatchFailsAndCleansUp(t *testing.T) {
+	fake, st, d := setup(t)
+	h := &hook{Store: st.Store, sizeUp: true}
+	err := jobs.MoveFolder(context.Background(), h, d, serraID(t, d, "2026/2026-09_Serra"), "2026/2026-09_Azul")
+	if err == nil || !strings.Contains(err.Error(), "does not match") {
+		t.Fatalf("err = %v", err)
+	}
+	if _, ok := fake.Data(_day1 + "a.jpg"); !ok {
+		t.Error("the original was deleted")
+	}
+	if _, ok := fake.Data("2026/2026-09_Azul/2026-09-06_Rio/01-Originals/a.jpg"); ok {
+		t.Error("the bad copy was left")
+	}
+}
+
+func TestMoveFolderKeepsATrashedAssetConsistentAndLeavesSiblingsAlone(t *testing.T) {
+	fake, st, d := setup(t)
+	fake.Put("2026/2026-09_Serra-Catarinense/2026-09-06_Rio/s.jpg", []byte("sib"))
+	if _, err := library.Index(context.Background(), st, d); err != nil {
+		t.Fatal(err)
+	}
+	exec(t, d, `UPDATE assets SET deleted_at = '2026-12-01T00:00:00Z' WHERE key = ?`, _day2+"c.jpg")
+	if err := jobs.MoveFolder(context.Background(), st, d, serraID(t, d, "2026/2026-09_Serra"), "2026/2026-09_Azul"); err != nil {
+		t.Fatal(err)
+	}
+	if count(t, d, `SELECT COUNT(*) FROM assets a JOIN folders f ON f.id = a.folder_id WHERE a.key NOT LIKE f.path || '/%'`) != 0 {
+		t.Error("an asset's key is outside its folder")
+	}
+	if count(t, d, `SELECT COUNT(*) FROM assets WHERE key = '2026/2026-09_Azul/2026-09-07_Lago/c.jpg' AND deleted_at IS NOT NULL`) != 1 {
+		t.Error("the trashed asset should be trashed at the new key")
+	}
+	if _, ok := fake.Data("2026/2026-09_Azul/2026-09-07_Lago/c.jpg"); !ok {
+		t.Error("its object was not copied")
+	}
+	if _, ok := fake.Data("2026/2026-09_Serra-Catarinense/2026-09-06_Rio/s.jpg"); !ok || count(t, d, `SELECT COUNT(*) FROM assets WHERE key = '2026/2026-09_Serra-Catarinense/2026-09-06_Rio/s.jpg'`) != 1 {
+		t.Error("the sibling folder was touched")
+	}
+}
+
+func TestRunMoveFreesTheSlotWhenItCannotStart(t *testing.T) {
+	_, st, d := setup(t)
+	ev := serraID(t, d, "2026/2026-09_Serra")
+	job, err := jobs.StartMove(context.Background(), d, ev, "2026/2026-09_Azul")
+	if err != nil {
+		t.Fatal(err)
+	}
+	exec(t, d, `UPDATE move_jobs SET status = 'running' WHERE id = ?`, job) // not "queued": RunMove cannot take it
+	jobs.RunMove(context.Background(), st, d, job)
+	if count(t, d, `SELECT COUNT(*) FROM move_jobs WHERE status = 'failed'`) != 1 {
+		t.Error("a job that could not start must be marked failed")
+	}
+	if _, err := jobs.StartMove(context.Background(), d, ev, "2026/2026-09_Azul"); err != nil {
+		t.Errorf("the next move is blocked: %v", err)
+	}
+}

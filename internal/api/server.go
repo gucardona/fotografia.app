@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"fotografia/internal/api/auth"
@@ -26,8 +27,10 @@ type Server struct {
 	// thumbs makes the thumbnails; bg tracks the runs the index starts, so tests and shutdown can wait for them.
 	thumbs *thumbs.Service
 	bg     sync.WaitGroup
-	ctx    context.Context // lives as long as the server; Close cancels it
-	cancel context.CancelFunc
+	// indexing counts the index runs in progress; a folder move refuses to start while it is above zero.
+	indexing atomic.Int32
+	ctx      context.Context // lives as long as the server; Close cancels it
+	cancel   context.CancelFunc
 }
 
 // New returns a Server ready to route requests.
