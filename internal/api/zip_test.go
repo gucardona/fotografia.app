@@ -15,7 +15,7 @@ func TestWriteZipStreamsInStoreModeAndStopsWhenTheVisitorLeaves(t *testing.T) {
 	var out bytes.Buffer
 	calls := 0
 	entry := func(name string) zipEntry {
-		return zipEntry{name, func(ctx context.Context, w io.Writer) error {
+		return zipEntry{name, func(_ context.Context, w io.Writer) error {
 			calls++
 			_, err := io.WriteString(w, strings.Repeat("x", 1000))
 			cancel() // the visitor closes the page while the first file is going out
@@ -42,7 +42,7 @@ func TestWriteZipStreamsInStoreModeAndStopsWhenTheVisitorLeaves(t *testing.T) {
 }
 
 func TestSafeNameAndUniqueName(t *testing.T) {
-	for in, want := range map[string]string{"a.jpg": "a.jpg", `a/b\c"d.jpg`: "a_b_c_d.jpg", "..": "arquivo", "../../etc/passwd": "_.._etc_passwd", "": "arquivo", "x\r\ny.jpg": "x__y.jpg", "Praia ☀.jpg": "Praia ☀.jpg"} {
+	for in, want := range map[string]string{"a.jpg": "a.jpg", `a/b\c"d.jpg`: "a_b_c_d.jpg", "..": "arquivo", "../../etc/passwd": "_.._etc_passwd", "": "arquivo", "x\r\ny.jpg": "x__y.jpg", "Praia ☀.jpg": "Praia ☀.jpg"} { //nolint:gosec // hostile names are the inputs under test
 		if got := safeName(in); got != want {
 			t.Errorf("safeName(%q) = %q, want %q", in, got, want)
 		}

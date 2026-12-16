@@ -78,7 +78,7 @@ func newVEnv(t *testing.T, tweak func(*config.Config), logs io.Writer) *vEnv {
 			t.Fatal(err)
 		}
 		for _, f := range []string{"small.jpg", "large.jpg"} {
-			if err := os.WriteFile(filepath.Join(dir, f), photo, 0o600); err != nil {
+			if err := os.WriteFile(filepath.Join(dir, f), photo, 0o600); err != nil { //nolint:gosec // a test directory
 				t.Fatal(err)
 			}
 		}
@@ -391,7 +391,7 @@ func TestAPasswordLinkAnswersOneGenericErrorUntilUnlocked(t *testing.T) {
 		t.Errorf("a locked answer set a cookie: %v", c)
 	}
 
-	bad := e.visit("POST", "/api/s/"+token+"/unlock", map[string]string{"password": "errada-errada"}, nil)
+	bad := e.visit("POST", "/api/s/"+token+"/unlock", map[string]string{"password": "errada-errada"}, nil) //nolint:gosec // a deliberately wrong test password
 	if bad.status != 401 || cookieOf(bad) != nil {
 		t.Fatalf("wrong password: %d %s", bad.status, bad.body)
 	}
@@ -410,9 +410,9 @@ func TestAPasswordLinkAnswersOneGenericErrorUntilUnlocked(t *testing.T) {
 		t.Errorf("unlocked thumbnail: %d", r.status)
 	}
 	// the cookie belongs to its link and its expiry, and cannot be edited
-	moved := &http.Cookie{Name: ck.Name, Value: ck.Value}
-	tampered := &http.Cookie{Name: ck.Name, Value: "9999999999" + ck.Value[strings.Index(ck.Value, "."):]}
-	for name, c := range map[string]*http.Cookie{"another link": moved, "tampered expiry": tampered, "garbage": {Name: ck.Name, Value: "x.y"}} {
+	moved := &http.Cookie{Name: ck.Name, Value: ck.Value}                                                                                        //nolint:gosec // test cookies are sent as they are
+	tampered := &http.Cookie{Name: ck.Name, Value: "9999999999" + ck.Value[strings.Index(ck.Value, "."):]}                                       //nolint:gosec // test cookies are sent as they are
+	for name, c := range map[string]*http.Cookie{"another link": moved, "tampered expiry": tampered, "garbage": {Name: ck.Name, Value: "x.y"}} { //nolint:gosec // test cookies are sent as they are
 		tok := token
 		if name == "another link" {
 			tok = other
@@ -438,13 +438,13 @@ func TestTheUnlockCookieEndsWithTheLinkAndIsSecureWhenSessionsAre(t *testing.T) 
 
 func TestWrongPasswordsLockALinkOrAnAddressForFifteenMinutes(t *testing.T) {
 	e := newVEnv(t, nil, io.Discard)
-	real := mustShare(t, e, folderShare(3, map[string]any{"password": vPassword}))
+	live := mustShare(t, e, folderShare(3, map[string]any{"password": vPassword}))
 	unlock := func(tok, ip, pw string) vResp {
 		return e.visit("POST", "/api/s/"+tok+"/unlock", map[string]string{"password": pw}, map[string]string{"X-Forwarded-For": ip})
 	}
 	// the same six attempts from one address against a real link and an unknown one look alike, byte for byte
 	series := map[string][]vResp{}
-	for tok, ip := range map[string]string{real: "10.0.0.1", "unknown-token": "10.0.0.2"} {
+	for tok, ip := range map[string]string{live: "10.0.0.1", "unknown-token": "10.0.0.2"} {
 		for range 6 {
 			series[tok] = append(series[tok], unlock(tok, ip, "errada-errada"))
 		}
@@ -454,24 +454,24 @@ func TestWrongPasswordsLockALinkOrAnAddressForFifteenMinutes(t *testing.T) {
 		if i == 5 {
 			want = 429
 		}
-		a, b := series[real][i], series["unknown-token"][i]
+		a, b := series[live][i], series["unknown-token"][i]
 		if a.status != want || b.status != want || !bytes.Equal(a.body, b.body) || a.h.Get("Retry-After") != b.h.Get("Retry-After") {
 			t.Errorf("attempt %d: real %d %s, unknown %d %s; want %d from both", i+1, a.status, a.body, b.status, b.body, want)
 		}
 	}
-	if series[real][5].h.Get("Retry-After") != "900" || series[real][0].h.Get("Retry-After") != "" {
-		t.Errorf("Retry-After = %q / %q", series[real][5].h.Get("Retry-After"), series[real][0].h.Get("Retry-After"))
+	if series[live][5].h.Get("Retry-After") != "900" || series[live][0].h.Get("Retry-After") != "" {
+		t.Errorf("Retry-After = %q / %q", series[live][5].h.Get("Retry-After"), series[live][0].h.Get("Retry-After"))
 	}
-	a, b := unlock(real, "10.0.0.1", "x"), unlock("unknown-token", "10.0.0.2", "x")
+	a, b := unlock(live, "10.0.0.1", "x"), unlock("unknown-token", "10.0.0.2", "x")
 	if a.status != 429 || !bytes.Equal(a.body, b.body) {
 		t.Errorf("locked answers differ: %d %s / %d %s", a.status, a.body, b.status, b.body)
 	}
 	// a locked address is refused even with the right password, for every link, until the 15 minutes pass
-	if r := unlock(real, "10.0.0.1", vPassword); r.status != 429 {
+	if r := unlock(live, "10.0.0.1", vPassword); r.status != 429 {
 		t.Errorf("right password while locked: %d", r.status)
 	}
 	e.now = e.now.Add(15*time.Minute + time.Second)
-	if r := unlock(real, "10.0.0.1", vPassword); r.status != 204 {
+	if r := unlock(live, "10.0.0.1", vPassword); r.status != 204 {
 		t.Errorf("after 15 minutes: %d", r.status)
 	}
 
@@ -483,7 +483,7 @@ func TestWrongPasswordsLockALinkOrAnAddressForFifteenMinutes(t *testing.T) {
 	if r := unlock(other, "10.1.0.99", vPassword); r.status != 429 {
 		t.Errorf("a locked link, a new address: %d", r.status)
 	}
-	if r := unlock(real, "10.1.0.99", vPassword); r.status != 204 {
+	if r := unlock(live, "10.1.0.99", vPassword); r.status != 204 {
 		t.Errorf("the lock of one link must not reach another: %d", r.status)
 	}
 }
@@ -709,7 +709,7 @@ func TestTokensPasswordsCookiesAndPresignedURLsNeverReachTheLog(t *testing.T) {
 	e := newVEnv(t, nil, &logs)
 	token, id := e.share(t, folderShare(3, map[string]any{"password": vPassword, "can_download": "original", "strip_gps": false}))
 	e.visit("GET", "/api/s/"+token, nil, nil)
-	e.visit("POST", "/api/s/"+token+"/unlock", map[string]string{"password": "errada-errada"}, nil)
+	e.visit("POST", "/api/s/"+token+"/unlock", map[string]string{"password": "errada-errada"}, nil) //nolint:gosec // a deliberately wrong test password
 	ck := cookieOf(e.visit("POST", "/api/s/"+token+"/unlock", map[string]string{"password": vPassword}, nil))
 	dl := e.visit("GET", "/api/s/"+token+"/assets/1/download", nil, nil, ck)
 	e.visit("GET", "/api/s/"+token+"/assets/1/thumb/small", nil, nil, ck)

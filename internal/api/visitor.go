@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"os"
 	"path"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -116,8 +115,9 @@ func (s *Server) shareUnlock(w http.ResponseWriter, r *http.Request) error {
 		return errUnlockFails
 	}
 	until := sh.UnlockUntil(s.Now())
-	http.SetCookie(w, &http.Cookie{Name: _unlockCookie, Value: sh.UnlockValue(until), Path: "/api/s/" + token, Expires: until,
-		HttpOnly: true, Secure: s.Cfg.CookieSecure, SameSite: http.SameSiteLaxMode}) //nolint:gosec // Secure is false only for local dev and e2e
+	http.SetCookie(w, &http.Cookie{ //nolint:gosec // Secure is false only for local dev and e2e (FOTOGRAFIA_COOKIE_SECURE)
+		Name: _unlockCookie, Value: sh.UnlockValue(until), Path: "/api/s/" + token, Expires: until,
+		HttpOnly: true, Secure: s.Cfg.CookieSecure, SameSite: http.SameSiteLaxMode})
 	w.WriteHeader(http.StatusNoContent)
 	return nil
 }
@@ -268,7 +268,7 @@ func (s *Server) withBytes(ctx context.Context, d delivery, id int64, key string
 		} else if err != nil {
 			return err
 		}
-		f, err := os.Open(filepath.Clean(p))
+		f, err := os.Open(p) //nolint:gosec // a path the thumbnail service built from a numeric id and a fixed size name
 		if err != nil {
 			return err
 		}
@@ -337,7 +337,7 @@ func (s *Server) shareDownload(w http.ResponseWriter, r *http.Request, sh share.
 		if err != nil {
 			return err
 		}
-		http.Redirect(w, r, u, http.StatusFound)
+		http.Redirect(w, r, u, http.StatusFound) //nolint:gosec // u is the presigned URL our own storage client just made
 		return nil
 	}
 	return s.withBytes(r.Context(), d, id, key, func(rd io.Reader, size int64) error {
