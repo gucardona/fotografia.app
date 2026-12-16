@@ -9,6 +9,7 @@ import { ListGroup, ListRow } from "../../ui/ListGroup";
 import { Sheet } from "../../ui/Sheet";
 import { ConfirmButton } from "../../ui/ConfirmButton";
 import { ToastView, useToast } from "../../ui/Toast";
+import { ShareButton } from "./ShareSheet";
 import { Thumb } from "./PhotoGrid";
 
 /**
@@ -103,6 +104,7 @@ function Panel({ d, onAlbums, onTrashed }: { d: AssetDetail; onAlbums: () => voi
         <button type="button" className="btn ghost" aria-pressed={d.favorite} onClick={() => void toggle()}><span aria-hidden="true">{d.favorite ? "♥ " : "♡ "}</span>Favorita</button>
         <a className="btn ghost" href={`/api/assets/${d.id}/download`}>Baixar original</a>
         <button type="button" className="btn ghost" onClick={onAlbums}>Adicionar a um álbum</button>
+        <ShareButton target={{ type: "asset", id: d.id }} />
         <ConfirmButton label="Excluir foto" confirmLabel="Confirmar exclusão" className="btn danger" onConfirm={() => void trash()} />
       </div>
       {error && <p className="error" role="alert">{error}</p>}
