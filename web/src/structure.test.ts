@@ -56,6 +56,15 @@ describe("folder structure", () => {
     ).toEqual([]);
   });
 
+  it("the visitor page imports nothing of the admin: no app shell, page, feature or hook, and from the API only the client", () => {
+    expect(
+      violations(
+        (f) => top(f) === "visitor",
+        (t) => top(t) === "visitor" || t === "api/client" || top(t) === "lib",
+      ),
+    ).toEqual([]);
+  });
+
   it("hooks/ import no page and no feature", () => {
     expect(violations((f) => top(f) === "hooks", (t) => !["pages", "features"].includes(top(t)))).toEqual([]);
   });
