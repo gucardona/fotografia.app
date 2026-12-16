@@ -83,6 +83,7 @@ func (s *Server) Routes(spa fs.FS) http.Handler {
 	s.auth.Routes(mux, public, admin)
 	mux.Handle("GET /api/events", admin(s.events))
 	mux.Handle("POST /api/index", admin(s.index))
+	mux.Handle("GET /api/settings/status", admin(s.settingsStatus))
 	mux.Handle("GET /api/assets/{id}/thumb/{size}", admin(s.thumb))
 	mux.Handle("GET /api/folders", admin(s.folders))
 	mux.Handle("PATCH /api/folders/{id}", admin(s.setCover))

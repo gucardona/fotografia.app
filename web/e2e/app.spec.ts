@@ -322,3 +322,18 @@ test("an original download follows the redirect to the bucket", async ({ page, b
   expect((await (await v.context().request.get(v.url())).body()).length).toBe(photo.length);
   await visitor.close();
 });
+
+test("Ajustes shows the bucket status and Indexar agora reports the counts", async ({ page }) => {
+  await signIn(page);
+  await page.getByRole("link", { name: "Ajustes" }).filter({ visible: true }).click();
+  await expect(page.getByText("Armazenamento configurado")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Indexar agora" })).toBeEnabled();
+  await page.screenshot({ path: `${shots}/${tag(page)}-ajustes.png` });
+  // Relies on playwright.config.ts: workers 1, fullyParallel false, the mobile project last, and this test last in the file.
+  // The seeded photos have no object in the fake bucket, so an index run hides or rewrites them and breaks the
+  // tests after it. Only the phone project runs last, so only it presses the button.
+  if (tag(page) !== "phone") return;
+  await page.getByRole("button", { name: "Indexar agora" }).click();
+  await expect(page.getByText(/\d+ novos? · \d+ alterados? · \d+ ocultos? · \d+ movidos? · \d+ duplicados? · \d+ falhas?/)).toBeVisible();
+  await page.screenshot({ path: `${shots}/${tag(page)}-ajustes-indexado.png` });
+});
