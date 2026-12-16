@@ -31,6 +31,9 @@ type Server struct {
 	// visits budgets the public routes per address; lock counts wrong link passwords per link and per address.
 	visits *httpx.RateLimiter
 	lock   *share.Lock
+	// streams holds a place for each public download or ZIP in progress; zips counts the ZIPs of each address.
+	streams chan struct{}
+	zips    zipCount
 	// indexing counts the index runs in progress; a folder move refuses to start while it is above zero.
 	indexing atomic.Int32
 	ctx      context.Context // lives as long as the server; Close cancels it
@@ -53,7 +56,7 @@ func New(db *sql.DB, cfg config.Config, bus *events.Bus, log *slog.Logger) *Serv
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Server{Env: env, auth: auth.New(env, httpx.NewRateLimiter(10, 15*time.Minute)), thumbs: svc, ctx: ctx, cancel: cancel,
-		visits: httpx.NewRateLimiter(1200, time.Minute), lock: &share.Lock{Now: func() time.Time { return env.Now() }}}
+		streams: make(chan struct{}, _maxStreams), visits: httpx.NewRateLimiter(1200, time.Minute), lock: &share.Lock{Now: func() time.Time { return env.Now() }}}
 }
 
 // Close cancels the background thumbnail runs and waits up to wait for them, so tools still running at shutdown

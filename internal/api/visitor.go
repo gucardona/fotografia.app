@@ -7,12 +7,14 @@ import (
 	"errors"
 	"io"
 	"mime"
+	"net"
 	"net/http"
 	"os"
 	"path"
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"golang.org/x/crypto/bcrypt"
 
@@ -30,6 +32,8 @@ var (
 	errLocked      = &httpx.APIError{Status: 401, Code: "password_required", Message: "Este link é protegido por senha"}
 	errUnlockFails = &httpx.APIError{Status: 401, Code: "unlock_failed", Message: "Não foi possível abrir o link com esta senha"}
 	errNoDownloads = &httpx.APIError{Status: 403, Code: "forbidden", Message: "Este link não permite baixar"}
+	errBusy        = &httpx.APIError{Status: 503, Code: "busy", Message: "Muitos downloads em andamento. Tente de novo em instantes"}
+	errManyZips    = &httpx.APIError{Status: 429, Code: "rate_limited", Message: "Você já tem downloads em andamento. Aguarde terminarem"}
 	errNoGPSCopy   = &httpx.APIError{Status: 403, Code: "forbidden", Message: "Este arquivo não pode ser baixado: a localização só é removida de fotos JPEG"}
 )
 
@@ -45,10 +49,20 @@ func (s *Server) visitorRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /api/s/{token}/zip", s.visitor(s.shareZip))
 }
 
+// ipKey is the address a visitor's limits are kept under: the whole /64 for IPv6, where one subscriber holds
+// billions of addresses.
+func ipKey(r *http.Request) string {
+	ip := net.ParseIP(auth.ClientIP(r))
+	if ip == nil || ip.To4() != nil {
+		return auth.ClientIP(r)
+	}
+	return ip.Mask(net.CIDRMask(64, 128)).String() + "/64"
+}
+
 // gate counts the request against its address's budget. shortcut: per address only, so a visitor behind a shared
 // network shares it with the others there; the limit (1200 a minute) is far above a folder of thumbnails.
 func (s *Server) gate(w http.ResponseWriter, r *http.Request) error {
-	if !s.visits.Allow(auth.ClientIP(r)) {
+	if !s.visits.Allow(ipKey(r)) {
 		w.Header().Set("Retry-After", "60")
 		return httpx.ErrRateLimited
 	}
@@ -97,7 +111,7 @@ func (s *Server) shareUnlock(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	token := r.PathValue("token")
-	ip, link := "ip:"+auth.ClientIP(r), "link:"+hex.EncodeToString(share.Hash(token))
+	ip, link := "ip:"+ipKey(r), "link:"+hex.EncodeToString(share.Hash(token))
 	if wait := s.lock.Locked(ip, link); wait > 0 {
 		w.Header().Set("Retry-After", strconv.Itoa(int((wait+999_999_999)/1e9)))
 		return httpx.ErrRateLimited
@@ -135,9 +149,12 @@ func sharedQuery(sh share.Share, cols, extra string) string {
 	return `SELECT ` + cols + ` FROM assets a WHERE a.id = ? AND ` + _visible + ` ` + extra
 }
 
-// sharedAsset returns the key and kind of an asset if the link covers it, and errGone otherwise.
-func (s *Server) sharedAsset(ctx context.Context, sh share.Share, id int64) (key, kind string, err error) {
-	err = s.DB.QueryRowContext(ctx, sharedQuery(sh, `a.key, a.kind`, `AND a.id = ?`), sh.TargetID, id).Scan(&key, &kind)
+// _hasPreview is true for an asset whose thumbnails exist (or can be made again), the source of a "jpeg" download.
+const _hasPreview = `(a.width IS NOT NULL AND a.thumb_failed = 0)`
+
+// sharedAsset returns the key, kind and preview availability of an asset if the link covers it, and errGone otherwise.
+func (s *Server) sharedAsset(ctx context.Context, sh share.Share, id int64) (key, kind string, preview bool, err error) {
+	err = s.DB.QueryRowContext(ctx, sharedQuery(sh, `a.key, a.kind, `+_hasPreview, `AND a.id = ?`), sh.TargetID, id).Scan(&key, &kind, &preview)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = errGone
 	}
@@ -153,7 +170,7 @@ type delivery struct {
 
 // deliveryOf decides what a link gives for one asset. With strip_gps no original that may hold a position goes out
 // unstripped: a JPEG is rewritten, any other file (a RAW, a video) is refused, never redirected to the bucket.
-func deliveryOf(sh share.Share, key, kind string) delivery {
+func deliveryOf(sh share.Share, key, kind string, hasPreview bool) delivery {
 	jpeg := thumbs.MimeOf(key) == "image/jpeg"
 	switch sh.CanDownload {
 	case "original":
@@ -161,7 +178,7 @@ func deliveryOf(sh share.Share, key, kind string) delivery {
 			return delivery{ok: true, strip: sh.StripGPS}
 		}
 	case "jpeg":
-		if kind == "photo" {
+		if kind == "photo" && (jpeg || hasPreview) { // a RAW whose preview failed has nothing to send
 			return delivery{ok: true, preview: !jpeg, strip: sh.StripGPS}
 		}
 	}
@@ -201,7 +218,7 @@ func (s *Server) shareTitle(ctx context.Context, sh share.Share) (string, error)
 // shareAssets lists what the link covers, with how each file can be downloaded.
 // shortcut: the whole list in one answer, fine for thousands of photos; page it when a link covers tens of thousands.
 func (s *Server) shareAssets(ctx context.Context, sh share.Share) ([]visitorAsset, error) {
-	rows, err := s.DB.QueryContext(ctx, sharedQuery(sh, `a.id, a.key, a.kind, a.width, a.height, a.taken_at`, ``), sh.TargetID)
+	rows, err := s.DB.QueryContext(ctx, sharedQuery(sh, `a.id, a.key, a.kind, a.width, a.height, a.taken_at, `+_hasPreview, ``), sh.TargetID)
 	if err != nil {
 		return nil, err
 	}
@@ -210,10 +227,11 @@ func (s *Server) shareAssets(ctx context.Context, sh share.Share) ([]visitorAsse
 	for rows.Next() {
 		var a visitorAsset
 		var key string
-		if err := rows.Scan(&a.ID, &key, &a.Kind, &a.Width, &a.Height, &a.TakenAt); err != nil {
+		var preview bool
+		if err := rows.Scan(&a.ID, &key, &a.Kind, &a.Width, &a.Height, &a.TakenAt, &preview); err != nil {
 			return nil, err
 		}
-		a.Name, a.Download = path.Base(key), deliveryOf(sh, key, a.Kind).ok
+		a.Name, a.Download = path.Base(key), deliveryOf(sh, key, a.Kind, preview).ok
 		if a.TakenAt != nil && len(*a.TakenAt) >= 10 {
 			day := (*a.TakenAt)[:10]
 			a.TakenAt = &day
@@ -244,7 +262,7 @@ func (s *Server) shareThumb(w http.ResponseWriter, r *http.Request, sh share.Sha
 	if err != nil {
 		return errGone
 	}
-	if _, _, err := s.sharedAsset(r.Context(), sh, id); err != nil {
+	if _, _, _, err := s.sharedAsset(r.Context(), sh, id); err != nil {
 		return err
 	}
 	p, err := s.thumbs.Ensure(r.Context(), id, r.PathValue("size"))
@@ -257,42 +275,117 @@ func (s *Server) shareThumb(w http.ResponseWriter, r *http.Request, sh share.Sha
 }
 
 // withBytes opens what d says to send for the asset (its object, or its large thumbnail), passes it through the GPS
-// stripper when d asks, and hands it to use with its size (-1 when unknown).
+// stripper when d asks, and hands it to use with its size (-1 when unknown). With the stripper the source is opened
+// only once a worker slot is held, and the slot is free again before use runs.
 func (s *Server) withBytes(ctx context.Context, d delivery, id int64, key string, use func(r io.Reader, size int64) error) error {
-	var src io.Reader
 	size := int64(-1)
-	if d.preview {
-		p, err := s.thumbs.Ensure(ctx, id, "large")
-		if errors.Is(err, thumbs.ErrNoThumb) {
-			return errGone
-		} else if err != nil {
-			return err
+	open := func() (io.ReadCloser, error) {
+		if d.preview {
+			p, err := s.thumbs.Ensure(ctx, id, "large")
+			if errors.Is(err, thumbs.ErrNoThumb) {
+				return nil, errGone
+			} else if err != nil {
+				return nil, err
+			}
+			f, err := os.Open(p) //nolint:gosec // a path the thumbnail service built from a numeric id and a fixed size name
+			if err == nil {
+				if st, err := f.Stat(); err == nil {
+					size = st.Size()
+				}
+			}
+			return f, err
 		}
-		f, err := os.Open(p) //nolint:gosec // a path the thumbnail service built from a numeric id and a fixed size name
-		if err != nil {
-			return err
-		}
-		defer f.Close() //nolint:errcheck // read-only
-		src = f
-		if st, err := f.Stat(); err == nil {
-			size = st.Size()
-		}
-	} else {
 		store, err := s.store()
 		if err != nil {
-			return err
+			return nil, err
 		}
-		rc, err := store.Get(ctx, key)
-		if err != nil {
-			return err
-		}
-		defer rc.Close() //nolint:errcheck // read-only
-		src = rc
+		return store.Get(ctx, key)
 	}
 	if d.strip {
-		return s.thumbs.StripGPS(ctx, src, func(f *os.File, n int64) error { return use(f, n) })
+		return s.thumbs.StripGPS(ctx, open, func(f *os.File, n int64) error { return use(f, n) })
 	}
+	src, err := open()
+	if err != nil {
+		return err
+	}
+	defer src.Close() //nolint:errcheck // read-only
 	return use(src, size)
+}
+
+// _maxStreams caps the downloads and ZIPs that stream through this server at once, and _maxZipsPerIP the ZIPs one
+// address may have open.
+const (
+	_maxStreams   = 8
+	_maxZipsPerIP = 2
+	_idleWrite    = time.Minute
+)
+
+// zipCount counts the ZIPs each address has open.
+type zipCount struct {
+	mu sync.Mutex
+	n  map[string]int
+}
+
+func (z *zipCount) take(ip string) bool {
+	z.mu.Lock()
+	defer z.mu.Unlock()
+	if z.n[ip] >= _maxZipsPerIP {
+		return false
+	}
+	if z.n == nil {
+		z.n = map[string]int{}
+	}
+	z.n[ip]++
+	return true
+}
+
+func (z *zipCount) drop(ip string) {
+	z.mu.Lock()
+	defer z.mu.Unlock()
+	if z.n[ip]--; z.n[ip] <= 0 {
+		delete(z.n, ip)
+	}
+}
+
+// acquireStream takes a place among the public streams (and, for a ZIP, among the address's ZIPs) or answers that
+// the server is busy. Call the returned function when the stream ends.
+func (s *Server) acquireStream(w http.ResponseWriter, r *http.Request, isZip bool) (func(), error) {
+	ip := ipKey(r)
+	if isZip && !s.zips.take(ip) {
+		w.Header().Set("Retry-After", "30")
+		return nil, errManyZips
+	}
+	select {
+	case s.streams <- struct{}{}:
+	default:
+		if isZip {
+			s.zips.drop(ip)
+		}
+		w.Header().Set("Retry-After", "30")
+		return nil, errBusy
+	}
+	return func() {
+		<-s.streams
+		if isZip {
+			s.zips.drop(ip)
+		}
+	}, nil
+}
+
+// idleWriter gives every write of a streamed response a deadline, so a client that stops reading cannot hold a
+// stream (and its place among the _maxStreams) for ever. Where the writer has no deadlines (tests) it is a plain writer.
+type idleWriter struct {
+	w  http.ResponseWriter
+	rc *http.ResponseController
+}
+
+func newIdleWriter(w http.ResponseWriter) *idleWriter {
+	return &idleWriter{w: w, rc: http.NewResponseController(w)}
+}
+
+func (i *idleWriter) Write(p []byte) (int, error) {
+	_ = i.rc.SetWriteDeadline(time.Now().Add(_idleWrite))
+	return i.w.Write(p)
 }
 
 // contentDisposition is an attachment header for name, which safeName has already cleaned.
@@ -313,11 +406,11 @@ func (s *Server) shareDownload(w http.ResponseWriter, r *http.Request, sh share.
 	if err != nil {
 		return errGone
 	}
-	key, kind, err := s.sharedAsset(r.Context(), sh, id)
+	key, kind, preview, err := s.sharedAsset(r.Context(), sh, id)
 	if err != nil {
 		return err
 	}
-	d := deliveryOf(sh, key, kind)
+	d := deliveryOf(sh, key, kind, preview)
 	if !d.ok {
 		if sh.StripGPS {
 			return errNoGPSCopy
@@ -340,6 +433,12 @@ func (s *Server) shareDownload(w http.ResponseWriter, r *http.Request, sh share.
 		http.Redirect(w, r, u, http.StatusFound) //nolint:gosec // u is the presigned URL our own storage client just made
 		return nil
 	}
+	release, err := s.acquireStream(w, r, false)
+	if err != nil {
+		return err
+	}
+	defer release()
+	out := newIdleWriter(w)
 	return s.withBytes(r.Context(), d, id, key, func(rd io.Reader, size int64) error {
 		ct := "application/octet-stream"
 		if d.preview || thumbs.MimeOf(key) == "image/jpeg" {
@@ -350,7 +449,7 @@ func (s *Server) shareDownload(w http.ResponseWriter, r *http.Request, sh share.
 		if size >= 0 {
 			w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
 		}
-		_, err := io.Copy(w, rd)
+		_, err := io.Copy(out, rd)
 		return err
 	})
 }
@@ -368,7 +467,7 @@ func (s *Server) shareZip(w http.ResponseWriter, r *http.Request, sh share.Share
 	if err != nil {
 		return err
 	}
-	rows, err := s.DB.QueryContext(r.Context(), sharedQuery(sh, `a.id, a.key, a.kind`, ``), sh.TargetID)
+	rows, err := s.DB.QueryContext(r.Context(), sharedQuery(sh, `a.id, a.key, a.kind, `+_hasPreview, ``), sh.TargetID)
 	if err != nil {
 		return err
 	}
@@ -378,10 +477,11 @@ func (s *Server) shareZip(w http.ResponseWriter, r *http.Request, sh share.Share
 	for rows.Next() {
 		var id int64
 		var key, kind string
-		if err := rows.Scan(&id, &key, &kind); err != nil {
+		var preview bool
+		if err := rows.Scan(&id, &key, &kind, &preview); err != nil {
 			return err
 		}
-		d := deliveryOf(sh, key, kind)
+		d := deliveryOf(sh, key, kind, preview)
 		if !d.ok {
 			continue
 		}
@@ -396,9 +496,14 @@ func (s *Server) shareZip(w http.ResponseWriter, r *http.Request, sh share.Share
 	if err := rows.Err(); err != nil {
 		return err
 	}
+	release, err := s.acquireStream(w, r, true)
+	if err != nil {
+		return err
+	}
+	defer release()
 	w.Header().Set("Content-Type", "application/zip")
 	w.Header().Set("Content-Disposition", contentDisposition(safeName(title)+".zip"))
-	if err := writeZip(r.Context(), w, s.Now(), entries); err != nil {
+	if err := writeZip(r.Context(), newIdleWriter(w), s.Now(), entries); err != nil {
 		if r.Context().Err() == nil { // not a visitor who left: cut the connection so the half file is not taken for a whole one
 			s.Log.ErrorContext(r.Context(), "zip stopped", "err", err, "path", httpx.RedactPath(r.URL.Path))
 			panic(http.ErrAbortHandler)
