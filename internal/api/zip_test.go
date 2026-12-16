@@ -42,7 +42,7 @@ func TestWriteZipStreamsInStoreModeAndStopsWhenTheVisitorLeaves(t *testing.T) {
 }
 
 func TestSafeNameAndUniqueName(t *testing.T) {
-	for in, want := range map[string]string{"a.jpg": "a.jpg", `a/b\c"d.jpg`: "a_b_c_d.jpg", "..": "arquivo", "../../etc/passwd": "_.._etc_passwd", "": "arquivo", "x\r\ny.jpg": "x__y.jpg", "Praia ☀.jpg": "Praia ☀.jpg"} { //nolint:gosec // hostile names are the inputs under test
+	for in, want := range map[string]string{"a.jpg": "a.jpg", `a/b\c"d.jpg`: "a_b_c_d.jpg", "..": "arquivo", "../../etc/passwd": "_.._etc_passwd", "": "arquivo", "x\r\ny.jpg": "x__y.jpg", "foto\u202Egpj.exe": "fotogpj.exe", "a\u200b\u2066b\ufeff.jpg": "ab.jpg", "Praia ☀.jpg": "Praia ☀.jpg"} { //nolint:gosec // hostile names are the inputs under test
 		if got := safeName(in); got != want {
 			t.Errorf("safeName(%q) = %q, want %q", in, got, want)
 		}

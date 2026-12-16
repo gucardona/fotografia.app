@@ -37,11 +37,14 @@ func writeZip(ctx context.Context, w io.Writer, modified time.Time, entries []zi
 }
 
 // safeName makes a file name that is harmless in a header, a ZIP entry and a download: no separators, quotes, control
-// characters or leading dots.
+// or bidirectional and format characters, and no leading dots.
 func safeName(name string) string {
 	name = strings.Map(func(r rune) rune {
-		if r < 0x20 || r == 0x7f || strings.ContainsRune(`/\":*?<>|`, r) {
+		switch {
+		case r < 0x20 || r == 0x7f || strings.ContainsRune(`/\":*?<>|`, r):
 			return '_'
+		case r >= 0x200b && r <= 0x200f, r >= 0x202a && r <= 0x202e, r >= 0x2066 && r <= 0x2069, r == 0xfeff:
+			return -1 // invisible direction and format marks: they can make "photo\u202Egpj.exe" read as another name
 		}
 		return r
 	}, name)

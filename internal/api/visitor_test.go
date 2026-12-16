@@ -576,7 +576,7 @@ func TestDownloadModes(t *testing.T) {
 // gpsOf lists the GPS tags exiftool finds in a JPEG.
 func gpsOf(t *testing.T, jpg []byte) string {
 	t.Helper()
-	cmd := exec.Command("exiftool", "-a", "-G1", "-s", "-gps*", "-") //nolint:gosec // fixed argv in a test
+	cmd := exec.Command("exiftool", "-a", "-G1", "-s", "-gps*", "-LocationCreated*", "-LocationShown*", "-") //nolint:gosec // fixed argv in a test
 	cmd.Stdin = bytes.NewReader(jpg)
 	out, err := cmd.Output()
 	if err != nil {
@@ -735,5 +735,131 @@ func TestTokensPasswordsCookiesAndPresignedURLsNeverReachTheLog(t *testing.T) {
 		if s != "" && strings.Contains(out, s) {
 			t.Errorf("the log contains %q", s)
 		}
+	}
+}
+
+// SQLite reuses ids. A link must die with its album or photo, or it would open the next one that gets the id.
+func TestALinkDoesNotOpenAnAlbumOrPhotoThatReusesTheId(t *testing.T) {
+	e := newVEnv(t, nil, io.Discard)
+	db := e.app.Server().DB
+	mustExec(t, db, `INSERT INTO albums (id, name) VALUES (1, 'Antigo')`)
+	e.admin.Do("POST", "/api/albums/1/assets", map[string]int{"asset_id": 2}, 204, nil)
+	albumLink := mustShare(t, e, map[string]any{"target_type": "album", "target_id": 1})
+	e.admin.Do("DELETE", "/api/albums/1", nil, 204, nil)
+	var fresh albumOut2
+	e.admin.Do("POST", "/api/albums", map[string]string{"name": "Novo"}, 201, &fresh)
+	e.admin.Do("POST", fmt.Sprintf("/api/albums/%d/assets", fresh.ID), map[string]int{"asset_id": 4}, 204, nil)
+	if fresh.ID != 1 {
+		t.Fatalf("the new album got id %d: the test needs the id to be reused", fresh.ID)
+	}
+	if r := e.visit("GET", "/api/s/"+albumLink, nil, nil); r.status != 404 {
+		t.Errorf("the old album link opens the new album: %d %s", r.status, r.body)
+	}
+
+	// asset 8 is the last id: purging it frees the id for the next upload
+	assetLink := mustShare(t, e, map[string]any{"target_type": "asset", "target_id": 8})
+	e.admin.Do("DELETE", "/api/assets/8", nil, 204, nil)
+	e.admin.Do("DELETE", "/api/trash/8", nil, 204, nil)
+	mustExec(t, db, `INSERT INTO assets (folder_id, key, kind, sha256, size, etag, width, height) VALUES (3, '2026/2026-09_Serra/2026-09-06_Rio/novo.jpg', 'photo', 'hnew', 1, 'e', 600, 400)`)
+	var id int64
+	if err := db.QueryRow(`SELECT id FROM assets WHERE sha256 = 'hnew'`).Scan(&id); err != nil || id != 8 {
+		t.Fatalf("the new photo got id %d, %v: the test needs the id to be reused", id, err)
+	}
+	if r := e.visit("GET", "/api/s/"+assetLink, nil, nil); r.status != 404 {
+		t.Errorf("the old photo link opens the new photo: %d %s", r.status, r.body)
+	}
+	var list []shareOut
+	e.admin.Do("GET", "/api/shares", nil, 200, &list)
+	for _, s := range list {
+		if s.RevokedAt == nil {
+			t.Errorf("share %d (%s %d) is still live", s.ID, s.TargetType, s.TargetID)
+		}
+	}
+}
+
+type albumOut2 struct {
+	ID int64 `json:"id"`
+}
+
+func TestPublicStreamsAreCappedAndAnswerWhenFull(t *testing.T) {
+	e := newVEnv(t, nil, io.Discard)
+	token := mustShare(t, e, folderShare(3, map[string]any{"can_download": "original", "strip_gps": true}))
+	srv := e.app.Server()
+
+	release := srv.HoldStreams(8)
+	for _, p := range []string{"/assets/1/download", "/zip"} {
+		r := e.visit("GET", "/api/s/"+token+p, nil, nil)
+		if r.status != 503 || r.h.Get("Retry-After") == "" || !strings.Contains(string(r.body), "Muitos downloads") {
+			t.Errorf("%s with every place taken: %d %s", p, r.status, r.body)
+		}
+	}
+	if r := e.visit("GET", "/api/s/"+token+"/assets/1/thumb/small", nil, nil); r.status != 200 {
+		t.Errorf("thumbnails are not streams and must still work: %d", r.status)
+	}
+	release()
+	if r := e.visit("GET", "/api/s/"+token+"/assets/1/download", nil, nil); r.status != 200 {
+		t.Errorf("after the places are free: %d", r.status)
+	}
+
+	// two ZIPs per address; the places come back when they end
+	free := srv.HoldZips("127.0.0.1", 2)
+	if r := e.visit("GET", "/api/s/"+token+"/zip", nil, nil); r.status != 429 || r.h.Get("Retry-After") == "" {
+		t.Errorf("a third ZIP from one address: %d", r.status)
+	}
+	if r := e.visit("GET", "/api/s/"+token+"/zip", nil, map[string]string{"X-Forwarded-For": "10.9.9.9"}); r.status != 200 {
+		t.Errorf("another address is not limited: %d", r.status)
+	}
+	free()
+	for range 3 { // sequential ZIPs never pile up
+		if r := e.visit("GET", "/api/s/"+token+"/zip", nil, nil); r.status != 200 {
+			t.Fatalf("a ZIP after the others ended: %d", r.status)
+		}
+	}
+}
+
+// In jpeg mode a RAW with no preview has nothing to send; it must not break the ZIP or show a button.
+func TestJPEGModeLeavesOutAssetsWithoutAPreview(t *testing.T) {
+	e := newVEnv(t, nil, io.Discard)
+	mustExec(t, e.app.Server().DB, `UPDATE assets SET thumb_failed = 1 WHERE id = 7`)
+	token := mustShare(t, e, folderShare(3, map[string]any{"can_download": "jpeg", "strip_gps": false}))
+	for _, a := range e.meta(t, token).Assets {
+		if a.ID == 7 && a.Download {
+			t.Error("the RAW without a preview is offered")
+		}
+		if a.ID == 1 && !a.Download {
+			t.Error("a JPEG is not offered")
+		}
+	}
+	if r := e.visit("GET", "/api/s/"+token+"/assets/7/download", nil, nil); r.status != 403 {
+		t.Errorf("download of the RAW without a preview: %d", r.status)
+	}
+	got := names(zipOf(t, e.visit("GET", "/api/s/"+token+"/zip", nil, nil)))
+	if strings.Join(got, ",") != "a.jpg,b.jpg" {
+		t.Errorf("zip = %v, want the two JPEGs only", got)
+	}
+	mustExec(t, e.app.Server().DB, `UPDATE assets SET thumb_failed = 0, width = NULL WHERE id = 7`)
+	if r := e.visit("GET", "/api/s/"+token+"/assets/7/download", nil, nil); r.status != 403 {
+		t.Errorf("a RAW whose thumbnails were never made: %d", r.status)
+	}
+}
+
+// One IPv6 subscriber holds a whole /64: its addresses share the lock.
+func TestTheLockKeepsAnIPv6PrefixTogether(t *testing.T) {
+	e := newVEnv(t, nil, io.Discard)
+	token := mustShare(t, e, folderShare(3, map[string]any{"password": vPassword}))
+	unlock := func(ip string) vResp {
+		return e.visit("POST", "/api/s/"+token+"/unlock", map[string]string{"password": "errada-errada"}, map[string]string{"X-Forwarded-For": ip}) //nolint:gosec // a deliberately wrong test password
+	}
+	for i := range 5 {
+		if r := unlock(fmt.Sprintf("2001:db8:1:2::%x", i+1)); r.status != 401 {
+			t.Fatalf("attempt %d: %d", i+1, r.status)
+		}
+	}
+	if r := unlock("2001:db8:1:2:aaaa::1"); r.status != 429 {
+		t.Errorf("another address of the same /64: %d, want 429", r.status)
+	}
+	other := e.visit("POST", "/api/s/"+mustShare(t, e, folderShare(3, map[string]any{"password": vPassword}))+"/unlock", map[string]string{"password": "x"}, map[string]string{"X-Forwarded-For": "2001:db8:1:3::1"})
+	if other.status != 401 {
+		t.Errorf("a different /64: %d, want 401", other.status)
 	}
 }

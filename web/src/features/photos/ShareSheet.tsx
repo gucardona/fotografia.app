@@ -68,7 +68,7 @@ export function ShareSheet({ open, onClose, target }: { open: boolean; onClose: 
         <form onSubmit={create}>
           <div className="field-row">
             <label htmlFor="share-password" className="lr-label">Senha</label>
-            <input id="share-password" className="desc-input" type="password" autoComplete="new-password" placeholder="opcional, 6 ou mais" maxLength={72} value={password} onChange={(e) => setPassword(e.target.value)} data-autofocus />
+            <input id="share-password" className="desc-input" type="password" autoComplete="off" placeholder="opcional, 6 ou mais" maxLength={72} value={password} onChange={(e) => setPassword(e.target.value)} data-autofocus />
           </div>
           <p className="muted">Quem pode baixar</p>
           <Segmented label="Quem pode baixar" value={download} onChange={setDownload}
