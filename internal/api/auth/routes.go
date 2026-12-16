@@ -18,9 +18,9 @@ func New(env *httpx.Env, limiter *httpx.RateLimiter) *Handler {
 	return &Handler{Env: env, limiter: limiter}
 }
 
-// Routes registers the session routes on mux. public serves the routes that need no session and user wraps the others.
-func (s *Handler) Routes(mux *http.ServeMux, public, user func(httpx.HandlerFunc) http.Handler) {
-	mux.Handle("POST /api/auth/login", public(s.login))
-	mux.Handle("POST /api/auth/logout", user(s.logout))
-	mux.Handle("GET /api/me", user(s.me))
+// Routes registers the session routes on mux. public serves the routes that need no session and admin wraps the others.
+func (s *Handler) Routes(mux *http.ServeMux, public, admin func(httpx.HandlerFunc) http.Handler) {
+	mux.Handle("POST /api/session", public(s.login))
+	mux.Handle("DELETE /api/session", admin(s.logout))
+	mux.Handle("GET /api/me", admin(s.me))
 }

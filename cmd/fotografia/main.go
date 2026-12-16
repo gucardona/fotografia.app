@@ -4,6 +4,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -21,8 +22,15 @@ import (
 
 var version = "dev"
 
-// main starts the server, exiting with status 1 on error.
+// main runs `fotografia admin ...` when asked to and starts the server otherwise, exiting with status 1 on error.
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "admin" {
+		if err := runAdmin(context.Background(), os.Args[2:], os.Stdin, os.Getenv); err != nil {
+			fmt.Fprintln(os.Stderr, "fotografia admin:", err)
+			os.Exit(1)
+		}
+		return
+	}
 	log := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	if err := run(log); err != nil {
 		log.Error("shutting down", "err", err)
@@ -63,7 +71,9 @@ func run(log *slog.Logger) error {
 	}()
 
 	log.Info("listening", "addr", cfg.Addr, "version", version, "db", cfg.DBPath)
-	if err := httpSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+	err = httpSrv.ListenAndServe()
+	srv.Close(5 * time.Second) // let the thumbnail runs stop before the database closes
+	if err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
 	return nil

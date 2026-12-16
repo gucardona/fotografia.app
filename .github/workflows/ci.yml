@@ -26,6 +26,9 @@ jobs:
         with:
           go-version: ${{ env.GO_VERSION }}
           check-latest: true
+      # The thumbnail tests run the real tools; they fail, not skip, when a tool is missing.
+      - name: exiftool and ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y libimage-exiftool-perl ffmpeg
       - name: gofmt
         run: |
           unformatted=$(gofmt -l .)
@@ -120,6 +123,9 @@ jobs:
           node-version: lts/*
           cache: npm
           cache-dependency-path: web/package-lock.json
+      # The visitor download strips GPS with exiftool, and thumbnails use ffmpeg; the runner has neither.
+      - name: exiftool and ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y libimage-exiftool-perl ffmpeg
       - working-directory: web
         run: npm ci && npm run build && npx playwright install --with-deps chromium
       - working-directory: web

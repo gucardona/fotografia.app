@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { Navigate, Outlet } from "react-router";
 import { isUnauthenticated } from "../api/client";
 import { useEvents, useMe } from "../api/queries";
@@ -7,11 +7,13 @@ import { ToastProvider } from "../ui/Toast";
 import { Ctx, type AppCtx } from "./context";
 import { Sidebar } from "./Sidebar";
 import { TabBar } from "./TabBar";
+import { UploadSheet } from "../features/upload/UploadSheet";
 
 /** The signed-in frame: sidebar on a desktop, tab bar on a phone, and the screen between them. */
 export function Shell() {
   const me = useMe();
   useEvents(!!me.data);
+  const [uploading, setUploading] = useState(false);
   const ctx = useMemo<AppCtx | null>(() => (me.data ? { user: me.data.user } : null), [me.data]);
 
   if (isUnauthenticated(me.error)) return <Navigate to="/login" replace />;
@@ -29,10 +31,11 @@ export function Shell() {
     <ToastProvider>
       <Ctx.Provider value={ctx}>
         <div className="app">
-          <Sidebar />
+          <Sidebar onUpload={() => setUploading(true)} />
           <main className="main"><ErrorBoundary><Outlet /></ErrorBoundary></main>
         </div>
-        <TabBar />
+        <TabBar onUpload={() => setUploading(true)} />
+        <UploadSheet open={uploading} onClose={() => setUploading(false)} />
       </Ctx.Provider>
     </ToastProvider>
   );

@@ -19,7 +19,9 @@ func spaHandler(fsys fs.FS) http.Handler {
 			if p != "index.html" {
 				r2 := r.Clone(r.Context())
 				r2.URL.Path = "/"
-				w.Header().Set("Cache-Control", "no-cache")
+				if w.Header().Get("Cache-Control") == "" { // the visitor page already says "private, no-store"
+					w.Header().Set("Cache-Control", "no-cache")
+				}
 				files.ServeHTTP(w, r2)
 				return
 			}

@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { describe, expect, it, vi } from "vitest";
-import { ana, mockFetch } from "../test/fixtures";
+import { admin, mockFetch } from "../test/fixtures";
 import { App } from "./App";
 
 class FakeEventSource {
@@ -24,7 +24,7 @@ function renderAt(route: string) {
   );
 }
 
-const signedIn = () => mockFetch((url) => (url === "/api/me" ? { body: { user: ana } } : { status: 404 }));
+const signedIn = () => mockFetch((url) => (url === "/api/me" ? { body: { user: admin } } : url === "/api/folders" || url === "/api/albums" ? { body: [] } : { status: 404 }));
 const signedOut = () => mockFetch({ status: 401, body: { error: { code: "unauthenticated", message: "Faça login para continuar" } } });
 
 describe("the app shell", () => {
@@ -32,18 +32,19 @@ describe("the app shell", () => {
     signedIn();
     renderAt("/");
     expect(await screen.findByRole("heading", { name: "Galeria" })).toBeTruthy();
-    expect(screen.getByText("Nenhuma foto ainda.")).toBeTruthy();
+    expect(await screen.findByText("Nenhuma foto ainda.")).toBeTruthy();
     for (const nav of screen.getAllByRole("navigation", { name: "Navegação" })) {
       expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual(["Galeria", "Álbuns", "Links", "Lixeira"]);
     }
   });
 
-  it("reaches Ajustes only through the avatar, and offers no + yet", async () => {
+  it("reaches Ajustes only through the avatar, and the + opens the upload sheet", async () => {
     signedIn();
     renderAt("/");
     await screen.findByRole("heading", { name: "Galeria" });
     expect(screen.getAllByRole("link", { name: "Ajustes" }).length).toBeGreaterThan(0); // the sidebar profile and the page bar avatar
-    expect(screen.queryByRole("button", { name: /enviar fotos|novo/i })).toBeNull();
+    screen.getAllByRole("button", { name: "Enviar fotos" })[0].click();
+    expect(await screen.findByRole("dialog", { name: "Enviar fotos" })).toBeTruthy();
     for (const nav of screen.getAllByRole("navigation", { name: "Navegação" })) {
       expect(within(nav).queryByRole("link", { name: "Ajustes" })).toBeNull();
     }
@@ -65,11 +66,10 @@ describe("the app shell", () => {
   });
 
   it("signs out from Ajustes and lands on the login", async () => {
-    const fetch = mockFetch((url) => (url === "/api/me" ? { body: { user: ana } } : { status: 204 }));
+    const fetch = mockFetch((url) => (url === "/api/me" ? { body: { user: admin } } : { status: 204 }));
     renderAt("/ajustes");
-    await screen.findByText("Ana Souza · ana@example.com");
-    screen.getByRole("button", { name: "Sair" }).click();
+    (await screen.findByRole("button", { name: "Sair" })).click();
     expect(await screen.findByRole("button", { name: "Entrar" })).toBeTruthy();
-    expect(fetch.mock.calls.some(([u, init]) => u === "/api/auth/logout" && init?.method === "POST")).toBe(true);
+    expect(fetch.mock.calls.some(([u, init]) => u === "/api/session" && init?.method === "DELETE")).toBe(true);
   });
 });

@@ -1,9 +1,43 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
-import { api } from "./client";
-import type { Me } from "./types";
+import { ApiError, api } from "./client";
+import type { Album, AssetDetail, AssetPage, FolderNode, Me, OpenUpload, Share, TrashPage } from "./types";
 
 export const useMe = () => useQuery({ queryKey: ["me"], queryFn: () => api.get<Me>("/me"), staleTime: 60_000 });
+
+const anyMoving = (list: FolderNode[] | undefined): boolean => !!list?.some((f) => f.moving || anyMoving(f.children));
+
+/** The folder tree; while a folder is being moved it asks again every 2 s, so "movendo…" ends by itself. */
+export const useFolders = () =>
+  useQuery({ queryKey: ["folders"], queryFn: () => api.get<FolderNode[]>("/folders"), refetchInterval: (q) => (anyMoving(q.state.data) ? 2000 : false) });
+
+/** The assets of a folder (and the folders under it), a page at a time; the cursor is the server's. */
+export const useFolderAssets = (id: number) =>
+  useInfiniteQuery({
+    queryKey: ["folder-assets", id],
+    initialPageParam: "",
+    queryFn: ({ pageParam }) => api.get<AssetPage>(`/folders/${id}/assets?cursor=${encodeURIComponent(pageParam)}`),
+    getNextPageParam: (p) => p.next_cursor ?? undefined,
+  });
+
+/** One asset's detail; a 404 (trashed, gone, not a photo) is final, so it is not retried. */
+export const useAsset = (id: number) =>
+  useQuery({ queryKey: ["asset", id], queryFn: () => api.get<AssetDetail>(`/assets/${id}`), retry: (n, e) => !(e instanceof ApiError && e.status === 404) && n < 2 });
+
+/** The trash, newest deletion first, a page at a time. */
+export const useTrash = () =>
+  useInfiniteQuery({
+    queryKey: ["trash"],
+    initialPageParam: "",
+    queryFn: ({ pageParam }) => api.get<TrashPage>(`/trash?cursor=${encodeURIComponent(pageParam)}`),
+    getNextPageParam: (p) => p.next_cursor ?? undefined,
+  });
+
+export const useShares = () => useQuery({ queryKey: ["shares"], queryFn: () => api.get<Share[]>("/shares") });
+
+export const useAlbums = () => useQuery({ queryKey: ["albums"], queryFn: () => api.get<Album[]>("/albums") });
+
+export const useAlbumAssets = (id: number) => useQuery({ queryKey: ["album-assets", id], queryFn: () => api.get<AssetPage>(`/albums/${id}/assets`) });
 
 /**
  * Keeps every tab in sync: one stream per signed-in user tells it when anything they can see changed
@@ -66,3 +100,6 @@ export function useEvents(enabled: boolean) {
     };
   }, [enabled, qc]);
 }
+
+/** The uploads that were started and not finished, for resuming after a reload. */
+export const useOpenUploads = (enabled: boolean) => useQuery({ queryKey: ["uploads"], queryFn: () => api.get<OpenUpload[]>("/uploads"), enabled });

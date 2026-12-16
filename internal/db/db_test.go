@@ -118,11 +118,11 @@ func TestOpenCreatesTheBaseline(t *testing.T) {
 		}
 		tables = append(tables, n)
 	}
-	if got := strings.Join(tables, ","); got != "sessions,users" {
-		t.Errorf("tables = %s, want sessions,users", got)
+	if got := strings.Join(tables, ","); got != "album_assets,albums,assets,folders,move_jobs,purged,sessions,shares,skipped,uploads,users" {
+		t.Errorf("tables = %s, want album_assets,albums,assets,folders,move_jobs,purged,sessions,shares,skipped,uploads,users", got)
 	}
-	if v := count(t, d, `PRAGMA user_version`); v != 1 || v != latestVersion() {
-		t.Errorf("user_version = %d, want 1 (the baseline, no migrations yet)", count(t, d, `PRAGMA user_version`))
+	if v := count(t, d, `PRAGMA user_version`); v != 6 || v != latestVersion() {
+		t.Errorf("user_version = %d, want 6 (the baseline plus the library, albums, uploads, move_jobs and shares migrations)", v)
 	}
 }
 
@@ -145,7 +145,7 @@ func TestOpenIsIdempotent(t *testing.T) {
 }
 
 func TestOpenRefusesUnknownVersions(t *testing.T) {
-	for _, v := range []int{2, 7} { // newer than this binary knows
+	for _, v := range []int{7, 9} { // newer than this binary knows
 		path := filepath.Join(testutil.TempDir(t), "t.db")
 		raw, err := sql.Open("sqlite", path)
 		if err != nil {
@@ -168,6 +168,7 @@ func withMigrations(t *testing.T, m ...string) {
 }
 
 func TestMigrationUpgradesInPlaceAndKeepsACopy(t *testing.T) {
+	withMigrations(t) // start from the version 1 baseline
 	path := filepath.Join(testutil.TempDir(t), "t.db")
 	d, err := Open(path)
 	if err != nil {
@@ -193,6 +194,7 @@ func TestMigrationUpgradesInPlaceAndKeepsACopy(t *testing.T) {
 }
 
 func TestFailedMigrationKeepsTheVersion(t *testing.T) {
+	withMigrations(t) // start from the version 1 baseline
 	path := filepath.Join(testutil.TempDir(t), "t.db")
 	d, err := Open(path)
 	if err != nil {
@@ -212,5 +214,118 @@ func TestFailedMigrationKeepsTheVersion(t *testing.T) {
 	defer d.Close() //nolint:errcheck // test cleanup
 	if n := count(t, d, `SELECT COUNT(*) FROM pragma_table_info('users') WHERE name = 'ok'`); n != 0 {
 		t.Error("a failed migration left a half-applied column")
+	}
+}
+
+func TestLibraryMigrationKeepsDataAndLimitsLiveHashes(t *testing.T) {
+	path := filepath.Join(testutil.TempDir(t), "t.db")
+	withMigrations(t) // a database created by the first release: version 1
+	d, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, d, `INSERT INTO users (id, name, email, password_hash) VALUES (1, 'A', 'a@x', 'h')`)
+	_ = d.Close()
+
+	_migrations = []string{_libraryMigration}
+	d, err = Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close() //nolint:errcheck // test cleanup
+	if n := count(t, d, `SELECT COUNT(*) FROM users`); n != 1 {
+		t.Fatalf("users = %d after the migration, want 1", n)
+	}
+	if _, err := os.Stat(path + ".pre-v1.bak"); err != nil {
+		t.Errorf("no pre-migration copy: %v", err)
+	}
+	mustExec(t, d, `INSERT INTO folders (id, name, path) VALUES (1, 'f', 'f')`)
+	ins := func(key string, deleted string) error {
+		_, err := d.Exec(`INSERT INTO assets (folder_id, key, kind, sha256, size, etag, deleted_at) VALUES (1, ?, 'photo', 'abc', 1, 'e', NULLIF(?, ''))`, key, deleted)
+		return err
+	}
+	if err := ins("a", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := ins("b", ""); err == nil {
+		t.Error("two live assets with the same sha256 were accepted")
+	}
+	if err := ins("c", "2026-01-01T00:00:00Z"); err != nil {
+		t.Errorf("a trashed twin should be allowed: %v", err)
+	}
+}
+
+// The rollback the 0003 header documents works on a migrated database and leaves the version 2 tables.
+func TestAlbumsMigrationRollback(t *testing.T) {
+	d := openTemp(t)
+	mustExec(t, d, `INSERT INTO albums (id, name) VALUES (1, 'A')`)
+	if n := count(t, d, `SELECT COUNT(*) FROM pragma_table_info('albums') WHERE name = 'cover_asset_id'`); n != 0 {
+		t.Error("an album's cover is its first live photo, not a column")
+	}
+	mustExec(t, d, `DROP TABLE album_assets; DROP TABLE albums; PRAGMA user_version = 2;`)
+	if n := count(t, d, `SELECT COUNT(*) FROM sqlite_master WHERE name LIKE 'album%'`); n != 0 {
+		t.Errorf("%d album objects left after the rollback", n)
+	}
+	if n := count(t, d, `SELECT COUNT(*) FROM assets`); n != 0 || count(t, d, `PRAGMA user_version`) != 2 {
+		t.Error("the rollback should leave the library tables and version 2")
+	}
+}
+
+// The rollback the 0004 header documents works on a migrated database and leaves the version 3 tables.
+func TestUploadsMigrationRollback(t *testing.T) {
+	d := openTemp(t)
+	mustExec(t, d, `INSERT INTO uploads (key, upload_id, name, size, sha256, folder, part_size, created_at) VALUES ('a/b.jpg', 'u', 'b.jpg', 1, 's', 'a', 10, 't')`)
+	if _, err := d.Exec(`INSERT INTO uploads (key, upload_id, name, size, sha256, folder, part_size, created_at) VALUES ('a/b.jpg', 'v', 'b.jpg', 1, 's', 'a', 10, 't')`); err == nil {
+		t.Error("two open uploads for one key were accepted")
+	}
+	if _, err := d.Exec(`INSERT INTO uploads (key, upload_id, name, size, sha256, folder, part_size, created_at) VALUES ('A/B.JPG', 'v', 'B.JPG', 1, 's', 'A', 10, 't')`); err == nil {
+		t.Error("an open upload whose key differs only in case was accepted")
+	}
+	mustExec(t, d, `UPDATE uploads SET status = 'aborted'`)
+	mustExec(t, d, `INSERT INTO uploads (key, upload_id, name, size, sha256, folder, part_size, created_at) VALUES ('a/b.jpg', 'v', 'b.jpg', 1, 's', 'a', 10, 't')`)
+	mustExec(t, d, `DROP TABLE uploads; PRAGMA user_version = 3;`)
+	if n := count(t, d, `SELECT COUNT(*) FROM sqlite_master WHERE name LIKE 'uploads%'`); n != 0 {
+		t.Errorf("%d upload objects left after the rollback", n)
+	}
+	if count(t, d, `PRAGMA user_version`) != 3 || count(t, d, `SELECT COUNT(*) FROM albums`) != 0 {
+		t.Error("the rollback should leave version 3 and the albums table")
+	}
+}
+
+// Only one move job can be unfinished, and the rollback the 0005 header documents leaves the version 4 tables.
+func TestMoveJobsMigrationRollback(t *testing.T) {
+	d := openTemp(t)
+	mustExec(t, d, `INSERT INTO folders (id, name, path) VALUES (1, 'a', 'a')`)
+	mustExec(t, d, `INSERT INTO move_jobs (folder_id, new_path, created_at) VALUES (1, 'b', 't')`)
+	if _, err := d.Exec(`INSERT INTO move_jobs (folder_id, new_path, status, created_at) VALUES (1, 'c', 'running', 't')`); err == nil {
+		t.Error("two unfinished move jobs were accepted")
+	}
+	mustExec(t, d, `UPDATE move_jobs SET status = 'done'`)
+	mustExec(t, d, `INSERT INTO move_jobs (folder_id, new_path, created_at) VALUES (1, 'c', 't')`)
+	mustExec(t, d, `DROP TABLE move_jobs; PRAGMA user_version = 4;`)
+	if n := count(t, d, `SELECT COUNT(*) FROM sqlite_master WHERE name LIKE 'move_jobs%'`); n != 0 {
+		t.Errorf("%d move_jobs objects left after the rollback", n)
+	}
+	if count(t, d, `PRAGMA user_version`) != 4 || count(t, d, `SELECT COUNT(*) FROM uploads`) != 0 {
+		t.Error("the rollback should leave version 4 and the uploads table")
+	}
+}
+
+// A link keeps only the hash of its token (unique), refuses an unknown target type or download mode, and the rollback
+// the 0006 header documents leaves the version 5 tables.
+func TestSharesMigrationRollback(t *testing.T) {
+	d := openTemp(t)
+	const ins = `INSERT INTO shares (token_hash, target_type, target_id, can_download, created_at) VALUES (?, ?, 1, ?, 't')`
+	if _, err := d.Exec(ins, []byte("h1"), "folder", "none"); err != nil {
+		t.Fatal(err)
+	}
+	for name, args := range map[string][]any{"duplicate hash": {[]byte("h1"), "album", "none"}, "target type": {[]byte("h2"), "trash", "none"}, "download mode": {[]byte("h3"), "asset", "raw"}} {
+		if _, err := d.Exec(ins, args...); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	mustExec(t, d, `DROP TABLE shares; PRAGMA user_version = 5;`)
+	if count(t, d, `PRAGMA user_version`) != 5 || count(t, d, `SELECT COUNT(*) FROM move_jobs`) != 0 {
+		t.Error("the rollback should leave version 5 and the move_jobs table")
 	}
 }

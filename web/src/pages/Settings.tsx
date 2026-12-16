@@ -13,7 +13,7 @@ export function Settings() {
   const { run, busy, error } = useAction();
 
   async function signOut() {
-    if (await run(() => api.post("/auth/logout"))) {
+    if (await run(() => api.del("/session"))) {
       qc.clear();
       navigate("/login", { replace: true });
     }
@@ -22,7 +22,7 @@ export function Settings() {
   return (
     <>
       <PageBar title="Ajustes" />
-      <p className="muted">{user.name} · {user.email}</p>
+      <p className="muted">{user.name}</p>
       {error && <p className="error" role="alert">{error}</p>}
       <button type="button" className="btn ghost" disabled={busy} onClick={() => void signOut()}>Sair</button>
     </>

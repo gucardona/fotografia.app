@@ -1,0 +1,30 @@
+package library
+
+import "testing"
+
+func TestParseKey(t *testing.T) {
+	tests := []struct {
+		key  string
+		want Parsed
+		ok   bool
+	}{
+		{"2026/2026-09_Serra-Catarinense/2026-09-06_Serra-do-Rio-do-Rastro/01-Originals/DSC00001.ARW",
+			Parsed{Year: "2026", Event: "Serra-Catarinense", Day: "06", Place: "Serra-do-Rio-do-Rastro", Sub: "01-Originals"}, true},
+		{"2026/2026-09_Serra-Catarinense/2026-09-xx_Criciuma/02-Exports/a.jpg",
+			Parsed{Year: "2026", Event: "Serra-Catarinense", Day: "xx", Place: "Criciuma", Sub: "02-Exports"}, true},
+		{"2026/2026-12_Troca-Faixa-Preta-Gabi/a.jpg", Parsed{Year: "2026", Event: "Troca-Faixa-Preta-Gabi"}, true},
+		{"2026/2026-12_Troca-Faixa-Preta-Gabi/02-Exports/a.jpg", Parsed{Year: "2026", Event: "Troca-Faixa-Preta-Gabi", Sub: "02-Exports"}, true},
+		{"_presets/look.xmp", Parsed{Preset: true}, true},
+		{"random/file.jpg", Parsed{}, false},
+		{"file.jpg", Parsed{}, false},
+		{"2025/2026-09_Evento/a.jpg", Parsed{}, false}, // the event's year differs from the year folder
+		{"2026/2026-09_Evento/2026-09-06_Lugar/01-Originals/deeper/a.jpg", Parsed{}, false},
+		{"2026/2026-09_Evento/", Parsed{}, false},
+	}
+	for _, tc := range tests {
+		got, ok := ParseKey(tc.key)
+		if ok != tc.ok || got != tc.want {
+			t.Errorf("ParseKey(%q) = %+v, %v; want %+v, %v", tc.key, got, ok, tc.want, tc.ok)
+		}
+	}
+}

@@ -2,6 +2,7 @@ package api
 
 import (
 	"net/http"
+	"net/url"
 	"runtime/debug"
 	"strings"
 
@@ -20,13 +21,14 @@ func (r *statusRecorder) WriteHeader(code int) { r.status = code; r.ResponseWrit
 // Unwrap returns the wrapped writer, so http.ResponseController can still flush through it.
 func (r *statusRecorder) Unwrap() http.ResponseWriter { return r.ResponseWriter } // keeps Flusher available through ResponseController
 
-// logRequests logs the method, path, status and duration of every request.
+// logRequests logs the method, path, status and duration of every request. A visitor's link is a secret: its token
+// is never written (httpx.RedactPath).
 func (s *Server) logRequests(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := s.Now()
 		rec := &statusRecorder{ResponseWriter: w, status: 200}
 		next.ServeHTTP(rec, r)
-		s.Log.InfoContext(r.Context(), "http", "method", r.Method, "path", r.URL.Path, "status", rec.status,
+		s.Log.InfoContext(r.Context(), "http", "method", r.Method, "path", httpx.RedactPath(r.URL.Path), "status", rec.status,
 			"ms", s.Now().Sub(start).Milliseconds())
 	})
 }
@@ -36,6 +38,9 @@ func (s *Server) recoverPanic(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		defer func() {
 			if v := recover(); v != nil {
+				if v == http.ErrAbortHandler {
+					panic(v) // a download that failed half way: let net/http cut the connection, so it is not taken for a whole file
+				}
 				s.Log.ErrorContext(r.Context(), "panic", "value", v, "stack", string(debug.Stack()))
 				httpx.WriteJSON(w, 500, map[string]any{"error": &httpx.APIError{Code: "internal", Message: "Erro interno"}})
 			}
@@ -65,21 +70,35 @@ func (s *Server) devCORS(next http.Handler) http.Handler {
 }
 
 // csp suits the built SPA: same-origin scripts, styles and bundled fonts; React sets inline style attributes.
-const csp = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; " +
-	"font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+// connect-src also lists the bucket's origin when there is one: the browser PUTs upload parts straight to it.
+func (s *Server) csp() string {
+	connect := "'self'"
+	if u, err := url.Parse(s.Cfg.B2.Endpoint); err == nil && u.Host != "" {
+		connect += " " + u.Scheme + "://" + u.Host
+	}
+	return "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; " +
+		"font-src 'self' data:; connect-src " + connect + "; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+}
 
 // securityHeaders goes on every response; API responses are not cached unless the handler says otherwise (SSE does).
 func (s *Server) securityHeaders(next http.Handler) http.Handler {
+	csp := s.csp()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "same-origin")
+		visitor := strings.HasPrefix(r.URL.Path, "/s/") || strings.HasPrefix(r.URL.Path, "/api/s/")
+		if visitor { // a link must not leak through the Referer, nor be indexed
+			h.Set("Referrer-Policy", "no-referrer")
+			h.Set("X-Robots-Tag", "noindex, nofollow")
+			h.Set("Cache-Control", "private, no-store")
+		}
 		h.Set("X-Frame-Options", "DENY")
 		h.Set("Content-Security-Policy", csp)
 		if s.Cfg.CookieSecure {
 			h.Set("Strict-Transport-Security", "max-age=31536000")
 		}
-		if strings.HasPrefix(r.URL.Path, "/api/") {
+		if strings.HasPrefix(r.URL.Path, "/api/") && !visitor {
 			h.Set("Cache-Control", "no-store") // a handler's own Set replaces it
 		}
 		next.ServeHTTP(w, r)

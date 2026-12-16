@@ -16,7 +16,7 @@ func (e *APIError) Error() string { return e.Code + ": " + e.Message }
 var (
 	// ErrUnauthenticated is the 401 for a request without a valid session.
 	ErrUnauthenticated = &APIError{Status: 401, Code: "unauthenticated", Message: "Faça login para continuar"}
-	// ErrForbidden is the 403 for a user whose role is too low.
+	// ErrForbidden is the 403 for a request the signed-in user may not make.
 	ErrForbidden = &APIError{Status: 403, Code: "forbidden", Message: "Sem permissão para esta ação"}
 	// ErrNotFound is the 404 for something that does not exist or is not the caller's to see.
 	ErrNotFound = &APIError{Status: 404, Code: "not_found", Message: "Não encontrado"}

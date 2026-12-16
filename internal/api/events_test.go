@@ -43,7 +43,7 @@ func expectQuiet(t *testing.T, stream <-chan string, who string) {
 
 func TestSSEReachesTheSameUsersOtherTabs(t *testing.T) {
 	app := apitest.New(t)
-	ana := app.AddUser("Ana", "ana@example.com")
+	ana := app.AddAdmin()
 	tab1, tab2 := apitest.OpenStream(t, ana), apitest.OpenStream(t, ana)
 
 	app.Server().NotifyUsers(ana.User.ID)
@@ -53,12 +53,10 @@ func TestSSEReachesTheSameUsersOtherTabs(t *testing.T) {
 
 func TestSSEReachesOnlyTheNotifiedUser(t *testing.T) {
 	app := apitest.New(t)
-	ana := app.AddUser("Ana", "ana@example.com")
-	bia := app.AddUser("Bia", "bia@example.com")
-	anaStream, biaStream := apitest.OpenStream(t, ana), apitest.OpenStream(t, bia)
+	ana := app.AddAdmin()
+	anaStream := apitest.OpenStream(t, ana)
 
-	app.Server().NotifyUsers(bia.User.ID)
-	expectChanged(t, biaStream, "Bia")
+	app.Server().NotifyUsers(ana.User.ID + 1) // some other user id
 	expectQuiet(t, anaStream, "Ana")
 }
 

@@ -6,19 +6,19 @@ import { vi } from "vitest";
 import { Ctx, type AppCtx } from "../app/context";
 import { ToastContext } from "../ui/Toast";
 
-export const ana = { id: 1, name: "Ana Souza", email: "ana@example.com" };
+export const admin = { id: 1, name: "Admin" };
 
 export function appCtx(over: Partial<AppCtx> = {}): AppCtx {
-  return { user: ana, ...over };
+  return { user: admin, ...over };
 }
 
 /** Renders inside the app context, React Query and an in-memory router; `toast` is a spy that receives every toast. */
-export function renderApp(ui: ReactElement, ctx: AppCtx = appCtx(), route = "/") {
+export function renderApp(ui: ReactElement, ctx: AppCtx = appCtx(), route: string | string[] = "/") {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const toast = vi.fn();
   const r = render(
     <QueryClientProvider client={qc}>
-      <MemoryRouter initialEntries={[route]}>
+      <MemoryRouter initialEntries={[route].flat()} initialIndex={[route].flat().length - 1}>
         <ToastContext.Provider value={{ toast, current: null, dismiss: vi.fn(), pause: vi.fn() }}>
           <Ctx.Provider value={ctx}>{ui}</Ctx.Provider>
         </ToastContext.Provider>

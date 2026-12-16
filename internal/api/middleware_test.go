@@ -3,10 +3,13 @@ package api_test
 import (
 	"context"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"fotografia/internal/config"
+	"fotografia/internal/storage"
 
 	"fotografia/internal/api/apitest"
 )
@@ -29,9 +32,9 @@ func fetchSite(c *apitest.Client, method, path, site string) *http.Response {
 
 func TestCrossSiteWritesAreRefused(t *testing.T) {
 	app := apitest.New(t)
-	ana := app.AddUser("Ana", "ana@example.com")
+	ana := app.AddAdmin()
 	for _, site := range []string{"cross-site", "same-site", "none"} {
-		res := fetchSite(ana, "POST", "/api/auth/logout", site)
+		res := fetchSite(ana, "DELETE", "/api/session", site)
 		if res.StatusCode != 403 || !strings.HasPrefix(res.Header.Get("Content-Type"), "application/json") {
 			t.Errorf("%s: status %d, content-type %q", site, res.StatusCode, res.Header.Get("Content-Type"))
 		}
@@ -41,8 +44,8 @@ func TestCrossSiteWritesAreRefused(t *testing.T) {
 	}
 	ana.Do("GET", "/api/me", nil, 200, nil)            // still signed in: the refused logouts did nothing
 	for _, site := range []string{"same-origin", ""} { // absent: old browsers, curl, tests
-		ana.Do("POST", "/api/auth/login", map[string]string{"email": "ana@example.com", "password": apitest.Password}, 200, nil)
-		if res := fetchSite(ana, "POST", "/api/auth/logout", site); res.StatusCode != 204 {
+		ana.Do("POST", "/api/session", map[string]string{"password": apitest.Password}, 200, nil)
+		if res := fetchSite(ana, "DELETE", "/api/session", site); res.StatusCode != 204 {
 			t.Errorf("%q: status %d, want 204", site, res.StatusCode)
 		}
 	}
@@ -50,11 +53,11 @@ func TestCrossSiteWritesAreRefused(t *testing.T) {
 
 func TestDevModeAllowsSameSiteWrites(t *testing.T) {
 	app := apitest.NewWith(t, func(c *config.Config) { c.Dev = true })
-	ana := app.AddUser("Ana", "ana@example.com")
-	if res := fetchSite(ana, "POST", "/api/auth/logout", "cross-site"); res.StatusCode != 403 {
+	ana := app.AddAdmin()
+	if res := fetchSite(ana, "DELETE", "/api/session", "cross-site"); res.StatusCode != 403 {
 		t.Errorf("cross-site in dev: status %d, want 403", res.StatusCode)
 	}
-	if res := fetchSite(ana, "POST", "/api/auth/logout", "same-site"); res.StatusCode != 204 {
+	if res := fetchSite(ana, "DELETE", "/api/session", "same-site"); res.StatusCode != 204 {
 		t.Errorf("same-site in dev: status %d, want 204", res.StatusCode)
 	}
 }
@@ -80,7 +83,7 @@ func checkCommonHeaders(t *testing.T, where string, h http.Header) {
 
 func TestSecurityHeaders(t *testing.T) {
 	app := apitest.New(t)
-	ana := app.AddUser("Ana", "ana@example.com")
+	ana := app.AddAdmin()
 
 	res := fetchSite(ana, "GET", "/api/me", "")
 	checkCommonHeaders(t, "api", res.Header)
@@ -116,5 +119,36 @@ func TestHSTSOnlyWithSecureCookies(t *testing.T) {
 	res := fetchSite(app.Anon(), "GET", "/api/me", "")
 	if got := res.Header.Get("Strict-Transport-Security"); got != "max-age=31536000" {
 		t.Errorf("HSTS = %q", got)
+	}
+}
+
+// The browser sends upload parts to the bucket, so the policy lets it connect there and nowhere else.
+func TestCSPAllowsOnlyTheBucketForUploads(t *testing.T) {
+	app := apitest.NewWith(t, func(c *config.Config) {
+		c.B2 = storage.S3Config{Endpoint: "https://s3.us-east-005.backblazeb2.com", Bucket: "b", KeyID: "i", AppKey: "k"}
+	})
+	res := fetchSite(app.AddAdmin(), "GET", "/api/me", "")
+	if got := res.Header.Get("Content-Security-Policy"); !strings.Contains(got, "connect-src 'self' https://s3.us-east-005.backblazeb2.com;") {
+		t.Errorf("CSP %q does not allow the bucket", got)
+	}
+	plain := fetchSite(apitest.New(t).AddAdmin(), "GET", "/api/me", "")
+	if got := plain.Header.Get("Content-Security-Policy"); !strings.Contains(got, "connect-src 'self';") {
+		t.Errorf("CSP %q without a bucket should keep connect-src 'self'", got)
+	}
+}
+
+// The URLs the browser is sent to are on the origin the CSP allows.
+func TestPresignedURLsAreOnTheCSPOrigin(t *testing.T) {
+	cfg := storage.S3Config{Endpoint: "https://s3.us-east-005.backblazeb2.com", Bucket: "b", KeyID: "i", AppKey: "k"}
+	app := apitest.NewWith(t, func(c *config.Config) { c.B2 = cfg })
+	csp := fetchSite(app.AddAdmin(), "GET", "/api/me", "").Header.Get("Content-Security-Policy")
+	st, _ := storage.NewS3(cfg)
+	put, _ := st.PresignPart(context.Background(), "a/b.mp4", "u", 1, 1, time.Minute)
+	get, _ := st.PresignGet(context.Background(), "a/b.jpg", time.Minute, "b.jpg")
+	for _, raw := range []string{put, get} {
+		u, _ := url.Parse(raw)
+		if want := "connect-src 'self' " + u.Scheme + "://" + u.Host + ";"; !strings.Contains(csp, want) {
+			t.Errorf("CSP %q lacks %q", csp, want)
+		}
 	}
 }

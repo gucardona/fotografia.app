@@ -27,47 +27,39 @@ const (
 	sessionRenew  = 15 * 24 * time.Hour
 )
 
-// userDTO is a user as the API returns it.
+// userDTO is the admin as the API returns it.
 type userDTO struct {
-	ID    int64  `json:"id"`
-	Name  string `json:"name"`
-	Email string `json:"email"`
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
 }
 
-// login checks the e-mail and password and starts a session, rate-limited by IP and by e-mail.
+// login checks the password against the admin's and starts a session. Every attempt counts against its IP's
+// limit; failures also count against one account-wide key, which answers 429 only on a failed attempt, so it
+// can slow guessing but never refuses the right password.
 func (s *Handler) login(w http.ResponseWriter, r *http.Request) error {
 	var in struct {
-		Email    string `json:"email"`
 		Password string `json:"password"`
 	}
 	if err := httpx.Decode(w, r, &in); err != nil {
 		return err
 	}
-	in.Email = strings.ToLower(strings.TrimSpace(in.Email))
-	if !s.limiter.Allow("ip:" + clientIP(r)) {
+	if !s.limiter.Allow("ip:" + ClientIP(r)) {
 		return httpx.ErrRateLimited
 	}
-	// The email key counts failures only and never refuses the right password, so strangers cannot lock a user out.
 	failed := func() error {
-		if !s.limiter.Allow("email:" + in.Email) {
+		if !s.limiter.Allow("account:" + adminKey) {
 			return httpx.ErrRateLimited
 		}
 		return errBadLogin
 	}
 	var u userDTO
-	var hash string
-	err := s.DB.QueryRowContext(r.Context(),
-		`SELECT id, name, email, password_hash FROM users WHERE email = ?`, in.Email).
-		Scan(&u.ID, &u.Name, &u.Email, &hash)
-	if errors.Is(err, sql.ErrNoRows) {
-		// spend the same time so the response does not reveal whether the email exists
-		_ = bcrypt.CompareHashAndPassword([]byte(_dummyHash), []byte(in.Password))
-		return failed()
-	}
-	if err != nil {
+	hash := _dummyHash // with no admin yet, spend the same time so the response does not reveal it
+	err := s.DB.QueryRowContext(r.Context(), `SELECT id, name, password_hash FROM users WHERE email = ?`, adminKey).
+		Scan(&u.ID, &u.Name, &hash)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
-	if bcrypt.CompareHashAndPassword([]byte(hash), []byte(in.Password)) != nil {
+	if bcrypt.CompareHashAndPassword([]byte(hash), []byte(in.Password)) != nil || errors.Is(err, sql.ErrNoRows) {
 		return failed()
 	}
 	if err := s.startSession(r.Context(), w, u.ID); err != nil {
@@ -77,8 +69,8 @@ func (s *Handler) login(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// errBadLogin is the one answer for an unknown e-mail and for a wrong password.
-var errBadLogin = &httpx.APIError{Status: 401, Code: "unauthenticated", Message: "E-mail ou senha incorretos"}
+// errBadLogin is the one answer for a wrong password, whether or not an admin exists.
+var errBadLogin = &httpx.APIError{Status: 401, Code: "unauthenticated", Message: "Senha incorreta"}
 
 // _dummyHash is a valid bcrypt hash of an arbitrary password, used to equalize response time.
 var _dummyHash = func() string {
@@ -99,11 +91,11 @@ func (s *Handler) logout(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// me returns the signed-in user, as {"user": {...}}.
+// me returns the admin, as {"user": {...}}.
 func (s *Handler) me(w http.ResponseWriter, r *http.Request) error {
 	var u userDTO
-	if err := s.DB.QueryRowContext(r.Context(), `SELECT id, name, email FROM users WHERE id = ?`,
-		httpx.UserIDFrom(r.Context())).Scan(&u.ID, &u.Name, &u.Email); err != nil {
+	if err := s.DB.QueryRowContext(r.Context(), `SELECT id, name FROM users WHERE id = ?`,
+		httpx.UserIDFrom(r.Context())).Scan(&u.ID, &u.Name); err != nil {
 		return err
 	}
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"user": u})
@@ -136,8 +128,8 @@ func (s *Handler) setSessionCookie(w http.ResponseWriter, token string, exp time
 	})
 }
 
-// RequireUser rejects requests without a valid session and stores the user id in the context.
-func (s *Handler) RequireUser(next http.Handler) http.Handler {
+// RequireAdmin rejects requests without a valid session of the admin row and stores its id in the context.
+func (s *Handler) RequireAdmin(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		c, err := r.Cookie(sessionCookie)
 		if err != nil {
@@ -149,8 +141,9 @@ func (s *Handler) RequireUser(next http.Handler) http.Handler {
 		var userID int64
 		var expStr string
 		err = s.DB.QueryRowContext(r.Context(),
-			`SELECT user_id, expires_at FROM sessions WHERE token_hash = ? AND expires_at > ?`,
-			h[:], now.Format(httpx.TSLayout)).Scan(&userID, &expStr)
+			`SELECT user_id, expires_at FROM sessions JOIN users ON users.id = user_id
+			 WHERE token_hash = ? AND expires_at > ? AND users.email = ?`,
+			h[:], now.Format(httpx.TSLayout), adminKey).Scan(&userID, &expStr)
 		if err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				err = httpx.ErrUnauthenticated
@@ -169,8 +162,8 @@ func (s *Handler) RequireUser(next http.Handler) http.Handler {
 	})
 }
 
-// clientIP returns the caller's IP, trusting X-Forwarded-For only from a proxy on loopback.
-func clientIP(r *http.Request) string {
+// ClientIP returns the caller's IP, trusting X-Forwarded-For only from a proxy on loopback.
+func ClientIP(r *http.Request) string {
 	// Behind Caddy/nginx on localhost: only trust X-Forwarded-For when the peer is loopback.
 	host, _, _ := net.SplitHostPort(r.RemoteAddr)
 	if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {

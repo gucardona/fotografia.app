@@ -13,7 +13,7 @@ import (
 
 func TestHousekeepingRemovesExpiredSessionsOnly(t *testing.T) {
 	app := apitest.New(t)
-	ana := app.AddUser("Ana", "ana@example.com")
+	ana := app.AddAdmin()
 	if _, err := app.Server().DB.Exec(`INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (x'01', ?, '2000-01-01T00:00:00Z')`, ana.User.ID); err != nil {
 		t.Fatal(err)
 	}

@@ -1,5 +1,5 @@
 // Package httpx holds the HTTP plumbing the API's area packages share: the error type, JSON helpers,
-// request context values, roles, the rate limiter and the Env the handlers run in.
+// request context values, the rate limiter and the Env the handlers run in.
 package httpx
 
 import (
@@ -57,7 +57,7 @@ func (s *Env) WriteError(w http.ResponseWriter, r *http.Request, err error) {
 		WriteJSON(w, 404, map[string]any{"error": ErrNotFound})
 		return
 	}
-	s.Log.ErrorContext(r.Context(), "erro interno", "err", err, "path", r.URL.Path)
+	s.Log.ErrorContext(r.Context(), "erro interno", "err", err, "path", RedactPath(r.URL.Path))
 	WriteJSON(w, 500, map[string]any{"error": &APIError{Code: "internal", Message: "Erro interno"}})
 }
 
@@ -122,3 +122,17 @@ func IsUnique(err error) bool {
 
 // NotifyUsers tells every open connection of these users that something changed.
 func (s *Env) NotifyUsers(ids ...int64) { s.Bus.Notify(ids...) }
+
+// RedactPath hides the token of a visitor path, so a log line says "/api/s/:token/zip" and never the link itself.
+func RedactPath(p string) string {
+	for _, prefix := range []string{"/api/s/", "/s/"} {
+		if rest, ok := strings.CutPrefix(p, prefix); ok {
+			_, tail, more := strings.Cut(rest, "/")
+			if more {
+				return prefix + ":token/" + tail
+			}
+			return prefix + ":token"
+		}
+	}
+	return p
+}

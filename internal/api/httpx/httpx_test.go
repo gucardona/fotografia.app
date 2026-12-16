@@ -26,14 +26,14 @@ func TestFieldErrors(t *testing.T) {
 	if fe.Err() != nil {
 		t.Fatal("with no errors, err() is nil")
 	}
-	fe.Add("amount", "first")
-	fe.Add("amount", "second") // the first error of each field wins
+	fe.Add("name", "first")
+	fe.Add("name", "second") // the first error of each field wins
 	fe.Add("date", "invalid")
 	var ae *httpx.APIError
 	if !errors.As(fe.Err(), &ae) || ae.Status != 400 || ae.Code != "validation" {
 		t.Fatalf("err() = %v", fe.Err())
 	}
-	if ae.Fields["amount"] != "first" || ae.Fields["date"] != "invalid" || len(ae.Fields) != 2 {
+	if ae.Fields["name"] != "first" || ae.Fields["date"] != "invalid" || len(ae.Fields) != 2 {
 		t.Errorf("fields: %+v", ae.Fields)
 	}
 	if ae.Error() == "" || !httpx.AsAPIError(ae, &ae) {
@@ -54,6 +54,22 @@ func TestPathID(t *testing.T) {
 		r.SetPathValue("id", bad)
 		if _, err := httpx.PathID(r, "id"); err == nil {
 			t.Errorf("pathID(%q) should fail with 404", bad)
+		}
+	}
+}
+
+func TestRedactPathHidesTheVisitorToken(t *testing.T) {
+	for in, want := range map[string]string{
+		"/api/s/abc123":                      "/api/s/:token",
+		"/api/s/abc123/assets/4/thumb/small": "/api/s/:token/assets/4/thumb/small",
+		"/s/abc123":                          "/s/:token",
+		"/s/abc123/x":                        "/s/:token/x",
+		"/api/folders/3":                     "/api/folders/3",
+		"/api/shares":                        "/api/shares",
+		"/assets/index.js":                   "/assets/index.js",
+	} {
+		if got := httpx.RedactPath(in); got != want {
+			t.Errorf("RedactPath(%q) = %q, want %q", in, got, want)
 		}
 	}
 }
