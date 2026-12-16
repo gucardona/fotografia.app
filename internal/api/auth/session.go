@@ -43,7 +43,7 @@ func (s *Handler) login(w http.ResponseWriter, r *http.Request) error {
 	if err := httpx.Decode(w, r, &in); err != nil {
 		return err
 	}
-	if !s.limiter.Allow("ip:" + clientIP(r)) {
+	if !s.limiter.Allow("ip:" + ClientIP(r)) {
 		return httpx.ErrRateLimited
 	}
 	failed := func() error {
@@ -162,8 +162,8 @@ func (s *Handler) RequireAdmin(next http.Handler) http.Handler {
 	})
 }
 
-// clientIP returns the caller's IP, trusting X-Forwarded-For only from a proxy on loopback.
-func clientIP(r *http.Request) string {
+// ClientIP returns the caller's IP, trusting X-Forwarded-For only from a proxy on loopback.
+func ClientIP(r *http.Request) string {
 	// Behind Caddy/nginx on localhost: only trust X-Forwarded-For when the peer is loopback.
 	host, _, _ := net.SplitHostPort(r.RemoteAddr)
 	if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {

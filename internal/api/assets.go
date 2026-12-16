@@ -248,7 +248,12 @@ func (s *Server) thumb(w http.ResponseWriter, r *http.Request) error {
 	} else if err != nil {
 		return err
 	}
-	f, err := os.Open(p) //nolint:gosec // a path the service built from a numeric id and a fixed size name
+	return serveThumb(w, r, p, "private, max-age=86400")
+}
+
+// serveThumb sends the thumbnail file at p, a path the service built from a numeric id and a fixed size name.
+func serveThumb(w http.ResponseWriter, r *http.Request, p, cache string) error {
+	f, err := os.Open(p) //nolint:gosec // see above
 	if err != nil {
 		return err
 	}
@@ -258,7 +263,7 @@ func (s *Server) thumb(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	w.Header().Set("Content-Type", "image/jpeg")
-	w.Header().Set("Cache-Control", "private, max-age=86400")
+	w.Header().Set("Cache-Control", cache)
 	http.ServeContent(w, r, "", st.ModTime(), f)
 	return nil
 }

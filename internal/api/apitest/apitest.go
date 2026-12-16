@@ -47,7 +47,10 @@ type App struct {
 func New(t *testing.T) *App { return NewWith(t, nil) }
 
 // NewWith lets a test tweak the configuration (dev mode, backup directory...) before the server starts.
-func NewWith(t *testing.T, tweak func(*config.Config)) *App {
+func NewWith(t *testing.T, tweak func(*config.Config)) *App { return NewLogged(t, tweak, io.Discard) }
+
+// NewLogged is NewWith with the server's log written to logs, for the tests that check what is never logged.
+func NewLogged(t *testing.T, tweak func(*config.Config), logs io.Writer) *App {
 	t.Helper()
 	d, err := db.Open(filepath.Join(testutil.TempDir(t), "t.db"))
 	if err != nil {
@@ -58,7 +61,7 @@ func NewWith(t *testing.T, tweak func(*config.Config)) *App {
 	if tweak != nil {
 		tweak(&cfg)
 	}
-	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	log := slog.New(slog.NewTextHandler(logs, nil))
 	s := api.New(d, cfg, events.New(), log)
 	spa := fstest.MapFS{"index.html": {Data: []byte("<!doctype html><title>spa</title>")}}
 	srv := httptest.NewServer(s.Routes(spa))

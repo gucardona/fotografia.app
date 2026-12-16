@@ -57,3 +57,19 @@ func TestPathID(t *testing.T) {
 		}
 	}
 }
+
+func TestRedactPathHidesTheVisitorToken(t *testing.T) {
+	for in, want := range map[string]string{
+		"/api/s/abc123":                      "/api/s/:token",
+		"/api/s/abc123/assets/4/thumb/small": "/api/s/:token/assets/4/thumb/small",
+		"/s/abc123":                          "/s/:token",
+		"/s/abc123/x":                        "/s/:token/x",
+		"/api/folders/3":                     "/api/folders/3",
+		"/api/shares":                        "/api/shares",
+		"/assets/index.js":                   "/assets/index.js",
+	} {
+		if got := httpx.RedactPath(in); got != want {
+			t.Errorf("RedactPath(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
