@@ -2,6 +2,9 @@ import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 import { password } from "./global-setup";
 
+const shots = process.env.E2E_SHOTS ?? "test-results/shots"; // the delete and trash screenshots
+const tag = (page: Page) => (page.viewportSize()?.width ?? 0) < 600 ? "phone" : "desktop";
+
 // Login is rate limited per IP (10 per 15 minutes) and every test signs in, so each browser context
 // gets its own address; the server trusts X-Forwarded-For from loopback.
 const fakeIP = () => ({ "X-Forwarded-For": `10.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}.${1 + Math.floor(Math.random() * 250)}` });
@@ -161,4 +164,59 @@ test("sends two files (one already there), survives a reload in the middle of a 
   await expect(sheet.getByRole("list", { name: "Fila de envio" }).getByText("Enviado")).toBeVisible();
   expect(parts).toEqual(["2"]); // only the missing part was sent again
   await expect(sheet.getByText("Envios em andamento")).toHaveCount(0);
+});
+
+test("deletes a photo, sees it in the Lixeira and restores it", async ({ page }) => {
+  await signIn(page);
+  const nav = page.getByRole("navigation", { name: "Navegação" }).filter({ visible: true });
+  await page.getByRole("link", { name: /Serra Catarinense/ }).click();
+  await page.getByRole("button", { name: "Abrir criciuma-01.jpg" }).click();
+  const viewer = page.getByRole("dialog", { name: "criciuma-01.jpg" });
+  await viewer.getByRole("button", { name: "Excluir foto" }).click();
+  await viewer.getByRole("button", { name: "Confirmar exclusão" }).click();
+  const prev = page.getByRole("dialog", { name: "rio-02.jpg" }); // it moved to the previous photo: the deleted one was the last
+  await expect(prev).toBeVisible();
+  await expect(prev.getByText("Foto excluída")).toBeVisible();
+  await page.waitForTimeout(300); // the toast has finished rising
+  await page.screenshot({ path: `${shots}/${tag(page)}-delete.png` });
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: "Abrir criciuma-01.jpg" })).toHaveCount(0);
+
+  await nav.getByRole("link", { name: "Lixeira" }).click();
+  await expect(page.getByRole("heading", { name: "Lixeira" })).toBeVisible();
+  await expect(page.getByText("Restam 30 dias")).toBeVisible();
+  await expect(page.getByRole("img", { name: "criciuma-01.jpg" })).toHaveJSProperty("naturalWidth", 640);
+  await page.screenshot({ path: `${shots}/${tag(page)}-lixeira.png` });
+  await page.getByRole("button", { name: "Restaurar criciuma-01.jpg" }).click();
+  await expect(page.getByText(/A Lixeira está vazia/)).toBeVisible();
+
+  await nav.getByRole("link", { name: "Galeria" }).click();
+  await page.getByRole("link", { name: /Serra Catarinense/ }).click();
+  await expect(page.getByRole("button", { name: "Abrir criciuma-01.jpg" })).toBeVisible();
+});
+
+test("moves a folder to a new name and the objects follow", async ({ page, request }, info) => {
+  const name = info.project.name;
+  const photo = readFileSync("../internal/thumbs/testdata/photo.jpg");
+  await signIn(page);
+  await page.getByRole("button", { name: "Enviar fotos" }).filter({ visible: true }).click();
+  const sheet = page.getByRole("dialog", { name: "Enviar fotos" });
+  await sheet.getByLabel("Evento").fill(`Mover ${name}`);
+  await sheet.getByLabel("Arquivos", { exact: true }).setInputFiles({ name: "m.jpg", mimeType: "image/jpeg", buffer: Buffer.concat([photo, Buffer.from(`\nmove-${name}`)]) });
+  await sheet.getByRole("button", { name: "Enviar" }).click();
+  await expect(sheet.getByText("Enviado")).toBeVisible();
+  await sheet.getByRole("button", { name: "Fechar" }).click();
+
+  await page.getByRole("link", { name: new RegExp(`Mover ${name}`) }).click();
+  await page.getByRole("button", { name: "Mover ou renomear" }).click();
+  const move = page.getByRole("dialog", { name: "Mover pasta" });
+  await move.getByLabel("Evento").fill(`Movido ${name}`);
+  await move.getByRole("button", { name: "Mover" }).click();
+  await expect(page.getByText("Pasta movida")).toBeVisible();
+  await expect(page.getByRole("heading", { name: `Movido ${name}` })).toBeVisible();
+
+  // the date in the key is the one the photo's EXIF carries (2024-05), not today's
+  const bucket = await (await request.get("http://127.0.0.1:18081/e2e-bucket?list-type=2")).text();
+  expect(bucket).toContain(`2024/2024-05_Movido-${name}/02-Exports/m.jpg`);
+  expect(bucket).not.toContain(`2024-05_Mover-${name}/`);
 });

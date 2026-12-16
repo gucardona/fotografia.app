@@ -49,6 +49,12 @@ dialog.sheet[open] { animation: rise 0.18s ease-out; }
 .up-state { font-size: 14px; margin-top: 2px; }
 .up-item progress { width: 100%; height: 6px; margin-top: 6px; accent-color: var(--accent); }
 .up-actions { display: flex; gap: 16px; }
+.trash-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.trash-item { display: flex; gap: 14px; align-items: center; padding: 10px; border-radius: var(--radius-group); background: var(--surface); }
+.trash-item img { flex: none; width: 88px; height: 88px; object-fit: cover; border-radius: 8px; background: var(--line); }
+.trash-info { min-width: 0; }
+.btn-text.danger-text { color: var(--over); }
+.badge { margin-left: 8px; font-size: 13px; font-weight: 500; color: var(--muted); }
 .btn-text { min-height: 44px; padding: 0; border: 0; background: none; color: var(--accent); font-weight: 600; }
 
 /* ---------- sign in ---------- */
@@ -170,6 +176,7 @@ a.list-row { text-decoration: none; }
 /* the viewer: a dark stage with the photo, and the panel under it (beside it on a desktop) */
 dialog.viewer { border: 0; padding: 0; margin: 0; inset: 0; width: 100vw; max-width: none; height: 100vh; height: 100dvh; max-height: none; overflow: auto; background: var(--paper); color: var(--ink); }
 dialog.viewer::backdrop { background: var(--scrim); }
+@media (max-width: 899px) { dialog.viewer .toast-region { top: auto; bottom: calc(16px + env(safe-area-inset-bottom)); } } /* the top holds the close button */
 .viewer-stage { position: relative; display: grid; place-items: center; height: 62vh; height: 62dvh; background: #0F1113; }
 .viewer-stage > img { max-width: 100%; max-height: 100%; object-fit: contain; }
 .viewer-error { margin: 0; padding: 0 24px; color: #fff; }

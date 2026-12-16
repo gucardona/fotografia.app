@@ -16,6 +16,8 @@ export interface FolderNode {
   path: string;
   count: number;
   cover_asset_id: number | null;
+  /** A move of this folder is queued or running ("movendo…"). */
+  moving: boolean;
   children: FolderNode[];
 }
 
@@ -34,6 +36,23 @@ export interface AssetItem {
 export interface AssetPage {
   assets: AssetItem[];
   next_cursor: string | null;
+}
+
+/** A trashed photo or video of GET /api/trash, with the days left before it is removed for good. */
+export interface TrashItem extends AssetItem {
+  days_left: number;
+}
+
+export interface TrashPage {
+  assets: TrashItem[];
+  next_cursor: string | null;
+}
+
+/** How a folder move is going (GET /api/move-jobs/{id}); `error` is the reason it failed. */
+export interface MoveJob {
+  id: number;
+  status: "queued" | "running" | "done" | "failed";
+  error: string;
 }
 
 /** GET /api/assets/{id}: the item plus what the camera recorded. Never the coordinates, only whether there are any. */

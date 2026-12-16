@@ -6,7 +6,7 @@ import { prettyFolder } from "../lib/format";
 import { ListGroup, ListRow } from "../ui/ListGroup";
 
 const row = (f: FolderNode) => (
-  <ListRow key={f.id} to={`/pasta/${f.id}`} label={prettyFolder(f.name)} value={f.count} chevron
+  <ListRow key={f.id} to={`/pasta/${f.id}`} label={prettyFolder(f.name)} value={f.moving ? "movendo…" : f.count} chevron
     icon={f.cover_asset_id ? <Thumb asset={{ id: f.cover_asset_id, name: "" }} /> : undefined} />
 );
 

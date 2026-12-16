@@ -2,8 +2,8 @@ import { dayLabel } from "../../lib/format";
 import type { AssetItem } from "../../api/types";
 
 /** The small thumbnail of an asset. Lazy: a folder holds hundreds. Named by the file, the only text a photo has. */
-export function Thumb({ asset, size = "small" }: { asset: Pick<AssetItem, "id" | "name">; size?: "small" | "large" }) {
-  return <img src={`/api/assets/${asset.id}/thumb/${size}`} alt={asset.name} loading="lazy" decoding="async" />;
+export function Thumb({ asset, size = "small", trashed }: { asset: Pick<AssetItem, "id" | "name">; size?: "small" | "large"; trashed?: boolean }) {
+  return <img src={`/api/assets/${asset.id}/thumb/${size}${trashed ? "?trash=1" : ""}`} alt={asset.name} loading="lazy" decoding="async" />;
 }
 
 /** Photos grouped by the day they were taken, a heading and a grid each. Assets arrive ordered by date. */
