@@ -323,6 +323,18 @@ test("an original download follows the redirect to the bucket", async ({ page, b
   await visitor.close();
 });
 
+test("Ajustes keeps the automatic index schedule after a reload", async ({ page }) => {
+  await signIn(page);
+  await page.getByRole("link", { name: "Ajustes" }).filter({ visible: true }).click();
+  const mode = page.getByLabel("Indexação automática");
+  for (const [label, value] of [["A cada 6 horas", "every6h"], ["Desligada", "off"]]) { // ends off, so no run starts under the tests after it
+    await mode.selectOption({ label });
+    await expect(page.getByText("Ajuste salvo")).toBeVisible();
+    await page.reload();
+    await expect(mode).toHaveValue(value);
+  }
+});
+
 test("Ajustes shows the bucket status and Indexar agora reports the counts", async ({ page }) => {
   await signIn(page);
   await page.getByRole("link", { name: "Ajustes" }).filter({ visible: true }).click();
