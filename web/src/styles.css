@@ -182,7 +182,7 @@ a.list-row { text-decoration: none; }
 dialog.viewer { border: 0; padding: 0; margin: 0; inset: 0; width: 100vw; max-width: none; height: 100vh; height: 100dvh; max-height: none; overflow: auto; background: var(--paper); color: var(--ink); }
 dialog.viewer::backdrop { background: var(--scrim); }
 @media (max-width: 899px) { dialog.viewer .toast-region { top: auto; bottom: calc(16px + env(safe-area-inset-bottom)); } } /* the top holds the close button */
-.viewer-stage { position: relative; display: grid; place-items: center; height: 62vh; height: 62dvh; background: #0F1113; }
+.viewer-stage { position: relative; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; height: 62vh; height: 62dvh; background: #0F1113; } /* minmax(0, …): the photo's max-height: 100% needs a definite cell, else a tall photo overflows */
 .viewer-stage > img { max-width: 100%; max-height: 100%; object-fit: contain; }
 .viewer-error { margin: 0; padding: 0 24px; color: #fff; }
 .viewer-close { position: absolute; top: calc(12px + env(safe-area-inset-top)); left: 12px; z-index: 1; }

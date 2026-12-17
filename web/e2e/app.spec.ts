@@ -50,6 +50,17 @@ test("moves between the destinations", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Galeria" })).toBeVisible();
 });
 
+test("a photo taller than the window fits in the viewer", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 300 }); // shorter than the 480 px fixture
+  await signIn(page);
+  await page.getByRole("link", { name: /Serra Catarinense/ }).click();
+  await page.getByRole("button", { name: "Abrir rio-02.jpg" }).click();
+  const photo = page.getByRole("dialog", { name: "rio-02.jpg" }).getByRole("img", { name: "rio-02.jpg" });
+  await expect(photo).toBeVisible();
+  await expect.poll(async () => (await photo.boundingBox())?.height ?? 0).toBeGreaterThan(0);
+  expect((await photo.boundingBox())?.height).toBeLessThanOrEqual(300);
+});
+
 test("puts a photo in full screen and back", async ({ page }) => {
   await signIn(page);
   await page.getByRole("link", { name: /Serra Catarinense/ }).click();
