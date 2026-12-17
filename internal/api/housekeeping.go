@@ -109,7 +109,7 @@ func (s *Server) offsiteBackup(ctx context.Context, name string) error {
 	if err != nil {
 		return err
 	}
-	f, err := os.Open(filepath.Join(s.Cfg.BackupDir, name))
+	f, err := os.Open(filepath.Join(s.Cfg.BackupDir, name)) //nolint:gosec // name comes from globbing our own backup directory
 	if err != nil {
 		return err
 	}
