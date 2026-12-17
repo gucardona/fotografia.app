@@ -54,7 +54,27 @@ describe("Settings", () => {
 
   it("shows the reading progress with the estimate", async () => {
     // 120 s for 27.6 of 65.8 GB: the other 38.2 GB take about 166 s, 3 min
-    expect(await shows(reading)).toBe("Lendo arquivos: 1.234 de 2.938 (42%) · 27,6 de 65,8 GB · faltam cerca de 3 min");
+    expect(await shows(reading)).toBe("Lendo arquivos: 1.234 de 2.938 · 27,6 de 65,8 GB (42%) · faltam cerca de 3 min");
+  });
+
+  it("takes the reading percentage from the bytes, not the objects", async () => {
+    const p = { ...reading, objects_done: 4, objects_total: 1923, bytes_done: 0.7e9, bytes_total: 38.3e9 };
+    expect(await shows(p)).toContain("Lendo arquivos: 4 de 1.923 · 0,7 de 38,3 GB (2%)");
+  });
+
+  it("falls back to the objects when there are no bytes to read", async () => {
+    expect(await shows({ ...reading, objects_done: 1, objects_total: 4, bytes_done: 0, bytes_total: 0 })).toContain("(25%)");
+  });
+
+  it("adds the thumbnails made so far under the reading line", async () => {
+    const text = await shows({ ...reading, thumbs_done: 120, thumbs_total: 500 });
+    expect(screen.getByText(/^Lendo arquivos:/)).toBeTruthy();
+    expect(screen.getByText("Miniaturas: 120 prontas")).toBeTruthy();
+    expect(text).not.toContain("500");
+  });
+
+  it("shows no thumbnails line while reading until one is made", async () => {
+    expect(await shows(reading)).not.toContain("Miniaturas");
   });
 
   it("shows the thumbnails progress, hours included", async () => {
