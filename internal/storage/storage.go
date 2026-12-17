@@ -40,6 +40,8 @@ type Store interface {
 	Stat(ctx context.Context, key string) (Object, error)
 	// Get opens the object's bytes; the caller closes them.
 	Get(ctx context.Context, key string) (io.ReadCloser, error)
+	// Put stores size bytes read from r at key, replacing any object there. For small objects: one request, no multipart.
+	Put(ctx context.Context, key string, r io.Reader, size int64) error
 	// Copy copies the object server-side.
 	Copy(ctx context.Context, from, to string) error
 	// Delete removes the object.

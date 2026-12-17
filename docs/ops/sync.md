@@ -54,7 +54,7 @@ Files pulled into `D:\Fotos` do not appear in Lightroom by themselves. In the Bi
 
 Keep the Lightroom catalog (`.lrcat`) and its previews outside `D:\Fotos` (for example `C:\Users\<you>\Pictures\Lightroom`). The script skips `*.lrcat` (and its `-wal`, `-shm`, `.lock`), `*.lrdata`, `*.lrcat-journal`, and files changed in the last 2 minutes, because a catalog uploaded while Lightroom has it open is corrupt.
 
-The bucket may also hold `Lightroom/` (catalog backups and presets) and `Scripts/` at its root, put there by a separate backup script such as `backup-b2.bat`. The sync ignores both prefixes in both directions, so they never come down into `D:\Fotos`. The app's index skips them too, so they never show in the Galeria and are never downloaded by the VPS. Keep running that script for them.
+The bucket may also hold `Lightroom/` (catalog backups and presets) and `Scripts/` at its root, put there by a separate backup script such as `backup-b2.bat`. The sync ignores both prefixes in both directions, so they never come down into `D:\Fotos`. The same goes for `fotografia.app/`, the app's own area (the daily database backups, see [vps-setup.md](vps-setup.md)): `.db` files never come down into `D:\Fotos`. The app's index skips these prefixes too, so they never show in the Galeria and are never downloaded by the VPS. Keep running that script for them.
 
 ## 7. What the sync does not do
 

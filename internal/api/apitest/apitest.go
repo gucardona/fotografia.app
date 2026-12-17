@@ -218,9 +218,15 @@ func (c *Client) HTTP() *http.Client { return c.http }
 // RunHousekeeping runs the housekeeping job until the condition is true and then cancels it.
 func RunHousekeeping(t *testing.T, app *App, until func() bool) {
 	t.Helper()
+	RunHousekeepingEvery(t, app, time.Hour, until)
+}
+
+// RunHousekeepingEvery is RunHousekeeping with the interval between checks, for the tests that need several runs.
+func RunHousekeepingEvery(t *testing.T, app *App, every time.Duration, until func() bool) {
+	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
-	go func() { app.s.Housekeeping(ctx, time.Hour); close(done) }()
+	go func() { app.s.Housekeeping(ctx, every); close(done) }()
 	deadline := time.Now().Add(5 * time.Second)
 	for !until() && time.Now().Before(deadline) {
 		time.Sleep(20 * time.Millisecond)

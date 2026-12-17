@@ -271,6 +271,16 @@ func TestIndexIgnoresTheLightroomAndScriptsPrefixes(t *testing.T) {
 	}
 }
 
+func TestIndexIgnoresTheAppsOwnPrefix(t *testing.T) {
+	fake, st, d := setup(t)
+	fake.Put("fotografia.app/_backups/fotografia-20261217-030000.db", []byte("db"))
+	fake.Put("2026/fotografia.app/x.jpg", []byte("x")) // only the bucket root is ignored
+	fake.Put(_day+"a.jpg", []byte("a"))
+	if r := run(t, st, d); r.Added != 2 {
+		t.Fatalf("run = %+v, want only a.jpg and 2026/fotografia.app/x.jpg", r)
+	}
+}
+
 // An uploaded asset keeps the hash the browser claimed until the index reads the bytes: a wrong claim is corrected.
 func TestIndexRehashesAnUploadedAsset(t *testing.T) {
 	fake, st, d := setup(t)

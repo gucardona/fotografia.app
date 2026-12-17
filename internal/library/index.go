@@ -72,9 +72,10 @@ func Index(ctx context.Context, store storage.Store, db *sql.DB, onRead func(Rea
 	listed := map[string]bool{}
 	if err := store.List(ctx, "", func(o storage.Object) error {
 		// a folder placeholder, or the marker B2's web console leaves in an "empty folder", is not a file;
-		// Lightroom/ and Scripts/ hold the PC's catalog backups, presets and scripts, which are not photos
+		// Lightroom/ and Scripts/ hold the PC's catalog backups, presets and scripts, and fotografia.app/ the app's own
+		// database backups; none of them are photos
 		if !strings.HasSuffix(o.Key, "/") && path.Base(o.Key) != ".bzEmpty" &&
-			!strings.HasPrefix(o.Key, "Lightroom/") && !strings.HasPrefix(o.Key, "Scripts/") {
+			!strings.HasPrefix(o.Key, "Lightroom/") && !strings.HasPrefix(o.Key, "Scripts/") && !strings.HasPrefix(o.Key, "fotografia.app/") {
 			objs = append(objs, o)
 			listed[o.Key] = true
 		}
