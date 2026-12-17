@@ -3,6 +3,7 @@ name: automerge
 # Turns on GitHub auto-merge for a pull request that is not a draft, so it merges by itself
 # once the required checks pass. A draft is held back until it is marked ready for review.
 # Dependabot pull requests are left out: dependency updates are merged by hand.
+# The token is a fine-grained PAT (secret AUTOMERGE_TOKEN): a merge made with github.token starts no other workflow.
 on:
   pull_request:
     types: [opened, reopened, ready_for_review]
@@ -20,5 +21,5 @@ jobs:
       - name: Enable auto-merge
         run: gh pr merge --auto --merge "$PR_URL"
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.AUTOMERGE_TOKEN }} # not github.token: its merges start no workflow, so no master CI and no deploy
           PR_URL: ${{ github.event.pull_request.html_url }}
