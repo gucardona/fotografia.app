@@ -93,11 +93,11 @@ export function Viewer({ assets, loaded, id, onSelect, onClose, onMore }: {
         {photo && <button type="button" className="icon-btn viewer-full" aria-label={fs.on ? "Sair da tela cheia" : "Tela cheia"} aria-pressed={fs.on} onClick={fs.toggle}>⛶</button>}
         {i >= 0 && <button type="button" className="icon-btn viewer-nav prev" aria-label="Foto anterior" disabled={!prev} onClick={() => prev && onSelect(prev.id)}>‹</button>}
         {!missing && rawId && <div className="viewer-mode"><Segmented label="Versão" value={mode} onChange={setMode} options={[{ value: "edit", label: "Editada" }, { value: "raw", label: "RAW" }, { value: "compare", label: "Comparar" }]} /></div>}
-        {missing ? <p className="viewer-error" role="alert">Esta foto não está mais disponível.</p> : comparing ? <Compare rawSrc={`/api/assets/${rawId}/thumb/large`} editSrc={`/api/assets/${id}/thumb/large`} name={item?.name ?? d?.name ?? ""} /> : <Thumb asset={{ id: shownId, name: (shownId === id ? item?.name ?? d?.name : shown?.name) ?? "" }} size="large" />}
+        {missing ? <p className="viewer-error" role="alert">Esta foto não está mais disponível.</p> : comparing ? <Compare rawSrc={`/api/assets/${rawId}/thumb/large`} editSrc={`/api/assets/${id}/thumb/large`} name={item?.name ?? d?.name ?? ""} /> : <Thumb asset={{ id: shownId, name: (shownId === id ? item?.name ?? d?.name : shown?.name ?? `${item?.name ?? d?.name ?? ""} (RAW)`) ?? "" }} size="large" />}
         {i >= 0 && <button type="button" className="icon-btn viewer-nav next" aria-label="Próxima foto" disabled={!next} onClick={() => next && onSelect(next.id)}>›</button>}
       </div>
       <div className="viewer-panel">
-        {!missing && (shown ? <Panel d={shown} onAlbums={() => setAlbumsOpen(true)} onTrashed={trashed} /> : <div className="skeleton" />)}
+        {!missing && (shown ? <Panel d={shown} pair={shownId === id ? rawId : id} onAlbums={() => setAlbumsOpen(true)} onTrashed={trashed} /> : <div className="skeleton" />)}
       </div>
       <AlbumSheet open={albumsOpen} onClose={() => setAlbumsOpen(false)} assetId={shownId} />
       <ToastView />
@@ -111,12 +111,14 @@ const _labelColors: Record<string, string> = {
   azul: "#3E63DD", blue: "#3E63DD", roxo: "#8E4EC6", purple: "#8E4EC6",
 };
 
-/** Favorite, download, albums, the two-step delete and the camera data of one asset. */
-function Panel({ d, onAlbums, onTrashed }: { d: AssetDetail; onAlbums: () => void; onTrashed: (id: number) => void }) {
+/** Favorite, download, albums, the two-step delete and the camera data of one asset; `pair`, the other member of its pair, shares the favorite. */
+function Panel({ d, pair, onAlbums, onTrashed }: { d: AssetDetail; pair: number | null; onAlbums: () => void; onTrashed: (id: number) => void }) {
   const qc = useQueryClient();
   const { run, error } = useAction();
   const toggle = () => run(async () => {
-    qc.setQueryData(["asset", d.id], await api.patch<AssetDetail>(`/assets/${d.id}`, { favorite: !d.favorite }));
+    const res = await api.patch<AssetDetail>(`/assets/${d.id}`, { favorite: !d.favorite });
+    qc.setQueryData(["asset", d.id], res);
+    if (pair) qc.setQueryData<AssetDetail>(["asset", pair], (o) => o && { ...o, favorite: res.favorite });
     void qc.invalidateQueries({ queryKey: ["folder-assets"] });
     void qc.invalidateQueries({ queryKey: ["album-assets"] });
   });

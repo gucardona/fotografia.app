@@ -70,4 +70,37 @@ describe("Viewer Editada | RAW", () => {
     fireEvent.keyDown(document.body, { key: "ArrowRight" });
     await screen.findByRole("dialog", { name: "a.jpg" });
   });
+
+  it("a favorite set on the edit shows on the RAW at once", async () => {
+    let fav = false;
+    mockFetch((url, init) => {
+      if (init.method === "PATCH") fav = JSON.parse(init.body as string).favorite;
+      if (url === "/api/assets/1") return { body: detail({ id: 1, name: "rio.jpg", raw_id: 9, edited: false, favorite: fav }) };
+      if (url === "/api/assets/9") return { body: detail({ id: 9, name: "rio.ARW", raw_id: null, edited: true, camera: "RAW CAM", favorite: fav }) };
+      return { status: 404 };
+    });
+    renderApp(<Page />);
+    const dialog = await screen.findByRole("dialog", { name: "rio.jpg" });
+    const mode = await within(dialog).findByRole("group", { name: "Versão" });
+    fireEvent.click(within(mode).getByRole("button", { name: "RAW" }));
+    await within(dialog).findByText("RAW CAM");
+    fireEvent.click(within(mode).getByRole("button", { name: "Editada" }));
+    await waitFor(() => expect(within(dialog).queryByText("RAW CAM")).toBeNull());
+    fireEvent.click(within(dialog).getByRole("button", { name: "Favorita" }));
+    await waitFor(() => expect(within(dialog).getByRole("button", { name: "Favorita" }).getAttribute("aria-pressed")).toBe("true"));
+    fireEvent.click(within(mode).getByRole("button", { name: "RAW" }));
+    expect(within(dialog).getByText("RAW CAM")).toBeTruthy();
+    expect(within(dialog).getByRole("button", { name: "Favorita" }).getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("names the RAW while its detail loads", async () => {
+    mockFetch((url) => {
+      if (url === "/api/assets/1") return { body: detail({ id: 1, name: "rio.jpg", raw_id: 9, edited: false }) };
+      return { status: 404 }; // the RAW's detail never arrives
+    });
+    renderApp(<Page />);
+    const dialog = await screen.findByRole("dialog", { name: "rio.jpg" });
+    fireEvent.click(await within(dialog).findByRole("button", { name: "RAW" }));
+    expect(dialog.querySelector(".viewer-stage img")?.getAttribute("alt")).toBe("rio.jpg (RAW)");
+  });
 });
