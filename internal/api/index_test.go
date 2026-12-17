@@ -22,14 +22,101 @@ func TestPostIndexListsTheBucketIntoTheLibrary(t *testing.T) {
 	})
 	c := app.AddAdmin()
 
-	var res library.Result
-	c.Do("POST", "/api/index", nil, 200, &res)
-	if res.Added != 2 || res.Duplicates != 1 {
-		t.Fatalf("result = %+v, want 2 added and 1 duplicate", res)
+	c.Index()
+	st := indexStatus(c)
+	res := st.Result
+	if st.Phase != "done" || res == nil || res.Added != 2 || res.Duplicates != 1 {
+		t.Fatalf("status = %+v, want done with 2 added and 1 duplicate", st)
+	}
+	if st.ObjectsDone != 3 || st.ObjectsTotal != 3 || st.BytesDone != 3 || st.BytesTotal != 3 {
+		t.Fatalf("reading counts = %+v", st)
 	}
 	var n int
 	if err := app.Server().DB.QueryRow(`SELECT COUNT(*) FROM assets`).Scan(&n); err != nil || n != 2 {
 		t.Fatalf("%d assets, %v", n, err)
+	}
+}
+
+type indexState struct {
+	Phase        string
+	StartedAt    string `json:"started_at"`
+	ObjectsDone  int    `json:"objects_done"`
+	ObjectsTotal int    `json:"objects_total"`
+	BytesDone    int64  `json:"bytes_done"`
+	BytesTotal   int64  `json:"bytes_total"`
+	Result       *library.Result
+	Error        string
+}
+
+func indexStatus(c *apitest.Client) (st indexState) {
+	c.Do("GET", "/api/index", nil, 200, &st)
+	return st
+}
+
+func TestGetIndexIsIdleBeforeAnyRun(t *testing.T) {
+	if st := indexStatus(apitest.New(t).AddAdmin()); st.Phase != "idle" {
+		t.Fatalf("phase = %q", st.Phase)
+	}
+}
+
+func TestIndexRunsAfterTheRequestAndCountsOnlyWhatItReads(t *testing.T) {
+	fake := fakes3.New(t, "b")
+	fake.Put("2026/2026-12_Evento/a.jpg", []byte("aa"))
+	app := apitest.NewWith(t, func(c *config.Config) {
+		c.B2 = storage.S3Config{Endpoint: fake.URL, Bucket: "b", KeyID: "id", AppKey: "k"}
+	})
+	c := app.AddAdmin()
+	c.Index()
+	fake.Put("2026/2026-12_Evento/b.jpg", []byte("bbbb"))
+
+	var st indexState
+	c.Do("POST", "/api/index", nil, 202, &st) // answers at once, before the run is over
+	if st.Phase == "" || st.Phase == "idle" || st.StartedAt == "" {
+		t.Fatalf("answer = %+v", st)
+	}
+	app.Server().WaitThumbs()
+	st = indexStatus(c)
+	if st.Phase != "done" || st.ObjectsTotal != 1 || st.BytesTotal != 4 || st.ObjectsDone != 1 || st.Result.Added != 1 {
+		t.Fatalf("status = %+v, want only the new object read", st)
+	}
+}
+
+func TestPostIndexWhileARunIsActiveStartsNothing(t *testing.T) {
+	fake := fakes3.New(t, "b")
+	fake.Put("2026/2026-12_Evento/a.jpg", []byte("a"))
+	app := apitest.NewWith(t, func(c *config.Config) {
+		c.B2 = storage.S3Config{Endpoint: fake.URL, Bucket: "b", KeyID: "id", AppKey: "k"}
+	})
+	c := app.AddAdmin()
+	release := app.Server().HoldRun()
+	var st indexState
+	c.Do("POST", "/api/index", nil, 202, &st)
+	app.Server().WaitThumbs()
+	if st.Phase != "reading" || apitest.CountRows(t, app, `SELECT COUNT(*) FROM assets`) != 0 {
+		t.Fatalf("a second run started: %+v", st)
+	}
+	release()
+	c.Index()
+	if st := indexStatus(c); st.Phase != "done" || st.Result.Added != 1 {
+		t.Fatalf("after the first run ended: %+v", st)
+	}
+}
+
+func TestAFailedRunReportsFailedAndTheNextPostStartsAgain(t *testing.T) {
+	fake := fakes3.New(t, "b")
+	fake.Put("2026/2026-12_Evento/a.jpg", []byte("a"))
+	app := apitest.NewWith(t, func(c *config.Config) {
+		c.B2 = storage.S3Config{Endpoint: "http://127.0.0.1:1", Bucket: "b", KeyID: "id", AppKey: "k"} // nothing listens
+	})
+	c := app.AddAdmin()
+	c.Index()
+	if st := indexStatus(c); st.Phase != "failed" || st.Error == "" {
+		t.Fatalf("status = %+v", st)
+	}
+	app.Server().Cfg.B2.Endpoint = fake.URL
+	c.Index()
+	if st := indexStatus(c); st.Phase != "done" {
+		t.Fatalf("status = %+v, want a new run", st)
 	}
 }
 
@@ -61,7 +148,7 @@ func TestSettingsStatusCountsTheLibraryAndSaysIfTheBucketIsSet(t *testing.T) {
 		c.B2 = storage.S3Config{Endpoint: fake.URL, Bucket: "b", KeyID: "id", AppKey: "k"}
 	})
 	c := app.AddAdmin()
-	c.Do("POST", "/api/index", nil, 200, nil)
+	c.Index()
 	c.Do("GET", "/api/settings/status", nil, 200, &st)
 	if !st.Bucket || st.Folders < 1 || st.Assets != 1 || st.Trashed != 0 || st.OpenUploads != 0 {
 		t.Fatalf("indexed app: %+v", st)

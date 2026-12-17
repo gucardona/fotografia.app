@@ -66,7 +66,7 @@ func setup(t *testing.T) (*fakes3.Server, *flaky, *sql.DB) {
 	fake.Put(_day1+"b.jpg", []byte("bbbb"))
 	fake.Put(_day2+"c.jpg", []byte("ccccc"))
 	s := &flaky{Store: st, failCopy: map[string]bool{}, failDelete: map[string]bool{}}
-	if _, err := library.Index(context.Background(), s, d); err != nil {
+	if _, err := library.Index(context.Background(), s, d, nil); err != nil {
 		t.Fatal(err)
 	}
 	return fake, s, d
@@ -150,7 +150,7 @@ func TestPurgeRemovesOnlyWhatHasBeenTrashedFor30Days(t *testing.T) {
 
 	// the same content coming back from the PC goes straight to the trash
 	fake.Put(_day1+"a.jpg", []byte("aaa"))
-	if _, err := library.Index(context.Background(), st, d); err != nil {
+	if _, err := library.Index(context.Background(), st, d, nil); err != nil {
 		t.Fatal(err)
 	}
 	if count(t, d, `SELECT COUNT(*) FROM assets WHERE key = ? AND deleted_at IS NOT NULL`, _day1+"a.jpg") != 1 {
@@ -217,7 +217,7 @@ func TestMoveFolderCopiesVerifiesUpdatesThenDeletes(t *testing.T) {
 		t.Error("folders must follow their assets to the new prefix")
 	}
 	// the index finds nothing new: same keys, same etags, nothing hidden
-	if r, err := library.Index(context.Background(), st, d); err != nil || r.Added+r.Changed+r.Hidden+r.Moved+r.Duplicates != 0 {
+	if r, err := library.Index(context.Background(), st, d, nil); err != nil || r.Added+r.Changed+r.Hidden+r.Moved+r.Duplicates != 0 {
 		t.Errorf("index after the move = %+v, %v; want no change", r, err)
 	}
 }
@@ -260,7 +260,7 @@ func TestMoveFolderKeepsOldKeyWhenItsDeleteFails(t *testing.T) {
 		t.Error("the library must point at the new keys")
 	}
 	// the leftover is the same content as a live asset: the next index calls it a duplicate and leaves the library alone
-	if r, err := library.Index(context.Background(), st, d); err != nil || r.Duplicates != 1 || r.Added != 0 || r.Hidden != 0 {
+	if r, err := library.Index(context.Background(), st, d, nil); err != nil || r.Duplicates != 1 || r.Added != 0 || r.Hidden != 0 {
 		t.Errorf("index = %+v, %v; want one duplicate", r, err)
 	}
 }
@@ -453,7 +453,7 @@ func TestIndexDoesNotBringATrashedPhotoBackAfterAMove(t *testing.T) {
 	}
 	// a copy an interrupted move left, of the same trashed content
 	fake.Put("2026/2026-09_Lua/2026-09-06_Rio/a.jpg", []byte("aaa"))
-	r, err := library.Index(context.Background(), st, d)
+	r, err := library.Index(context.Background(), st, d, nil)
 	if err != nil || r.Duplicates != 2 || r.Added != 0 {
 		t.Errorf("index = %+v, %v; want the two leftovers as duplicates", r, err)
 	}
@@ -506,7 +506,7 @@ func TestMoveFolderStatSizeMismatchFailsAndCleansUp(t *testing.T) {
 func TestMoveFolderKeepsATrashedAssetConsistentAndLeavesSiblingsAlone(t *testing.T) {
 	fake, st, d := setup(t)
 	fake.Put("2026/2026-09_Serra-Catarinense/2026-09-06_Rio/s.jpg", []byte("sib"))
-	if _, err := library.Index(context.Background(), st, d); err != nil {
+	if _, err := library.Index(context.Background(), st, d, nil); err != nil {
 		t.Fatal(err)
 	}
 	exec(t, d, `UPDATE assets SET deleted_at = '2026-12-01T00:00:00Z' WHERE key = ?`, _day2+"c.jpg")

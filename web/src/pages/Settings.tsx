@@ -1,8 +1,8 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect } from "react";
 import { useNavigate } from "react-router";
 import { api } from "../api/client";
-import type { IndexResult, SettingsStatus } from "../api/types";
+import type { IndexProgress, IndexResult, SettingsStatus } from "../api/types";
 import { PageBar } from "../app/PageBar";
 import { useApp } from "../app/context";
 import { useAction } from "../hooks/useAction";
@@ -11,14 +11,56 @@ const n = (v: number, one: string, many: string) => `${v} ${v === 1 ? one : many
 const summary = (r: IndexResult) =>
   [n(r.added, "novo", "novos"), n(r.changed, "alterado", "alterados"), n(r.hidden, "oculto", "ocultos"), n(r.moved, "movido", "movidos"), n(r.duplicates, "duplicado", "duplicados"), n(r.failed, "falha", "falhas")].join(" · ");
 
+const _num = new Intl.NumberFormat("pt-BR");
+const _gb = new Intl.NumberFormat("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const pct = (done: number, total: number) => (total ? Math.round((done / total) * 100) : 100);
+
+/** "faltam cerca de 35 min", or "calculando o tempo…" until the phase has run 10 s and is 1% done. */
+function remaining(seconds: number, done: number, total: number) {
+  if (seconds < 10 || !total || done / total < 0.01) return "calculando o tempo…";
+  const min = Math.round(((seconds * (total - done)) / done) / 60);
+  if (min < 1) return "faltam menos de 1 min";
+  if (min < 60) return `faltam cerca de ${min} min`;
+  return `faltam cerca de ${Math.floor(min / 60)} h${min % 60 ? ` ${min % 60} min` : ""}`;
+}
+
+const _active = ["listing", "reading", "thumbnails"];
+
+function progressText(p: IndexProgress | undefined) {
+  switch (p?.phase) {
+    case "listing":
+      return "Listando o armazenamento…";
+    case "reading":
+      return `Lendo arquivos: ${_num.format(p.objects_done)} de ${_num.format(p.objects_total)} (${pct(p.objects_done, p.objects_total)}%) · ${_gb.format(p.bytes_done / 1e9)} de ${_gb.format(p.bytes_total / 1e9)} GB · ${remaining(p.phase_seconds, p.bytes_done, p.bytes_total)}`;
+    case "thumbnails":
+      return `Miniaturas: ${_num.format(p.thumbs_done)} de ${_num.format(p.thumbs_total)} (${pct(p.thumbs_done, p.thumbs_total)}%) · ${remaining(p.phase_seconds, p.thumbs_done, p.thumbs_total)}`;
+    case "done":
+      return p.result ? summary(p.result) : "";
+    case "failed":
+      return p.error ?? "A indexação falhou.";
+    default:
+      return "";
+  }
+}
+
 /** Ajustes: the storage status, "Indexar agora", who is signed in, and the way out. */
 export function Settings() {
   const { user } = useApp();
   const qc = useQueryClient();
   const navigate = useNavigate();
   const { run, busy, error } = useAction();
-  const [result, setResult] = useState<IndexResult | null>(null);
   const status = useQuery({ queryKey: ["settings-status"], queryFn: () => api.get<SettingsStatus>("/settings/status") });
+  // The run belongs to the server: poll while it is active, also after leaving this page and coming back.
+  const progress = useQuery({
+    queryKey: ["index-progress"],
+    queryFn: () => api.get<IndexProgress>("/index"),
+    refetchInterval: (q) => (_active.includes(q.state.data?.phase ?? "") ? 2000 : false),
+  });
+  const phase = progress.data?.phase;
+  const running = _active.includes(phase ?? "");
+  useEffect(() => {
+    if (phase === "done") void qc.invalidateQueries({ predicate: (q) => q.queryKey[0] !== "index-progress" }); // the counts and grids changed
+  }, [phase, qc]);
 
   async function signOut() {
     if (await run(() => api.del("/session"))) {
@@ -28,8 +70,7 @@ export function Settings() {
   }
 
   async function index() {
-    setResult(null);
-    if (await run(async () => setResult(await api.post<IndexResult>("/index")))) void qc.invalidateQueries();
+    await run(async () => qc.setQueryData(["index-progress"], await api.post<IndexProgress>("/index")));
   }
 
   const s = status.data;
@@ -49,8 +90,8 @@ export function Settings() {
             <li>Envios em andamento: <span>{s.open_uploads}</span></li>
           </ul>
           <p className="muted">Chave do B2 e regra de CORS (sem ela, os envios falham com "não devolveu o ETag"): docs/ops/b2-setup.md.</p>
-          <button type="button" className="btn" disabled={busy || !s.bucket} onClick={() => void index()}>Indexar agora</button>
-          <p role="status">{result ? summary(result) : ""}</p>
+          <button type="button" className="btn" disabled={busy || running || !s.bucket} onClick={() => void index()}>{running ? "Indexando…" : "Indexar agora"}</button>
+          <p role="status">{progressText(progress.data)}</p>
         </section>
       )}
       {error && <p className="error" role="alert">{error}</p>}

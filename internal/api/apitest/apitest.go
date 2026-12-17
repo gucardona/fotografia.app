@@ -248,3 +248,9 @@ func CountRows(t *testing.T, app *App, query string) int {
 	}
 	return n
 }
+
+// Index starts an index run and waits for it, thumbnails included.
+func (c *Client) Index() {
+	c.Do("POST", "/api/index", nil, 202, nil)
+	c.app.s.WaitThumbs()
+}

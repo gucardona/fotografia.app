@@ -46,7 +46,7 @@ func setup(t *testing.T) (*fakes3.Server, *countingStore, *sql.DB) {
 
 func run(t *testing.T, st storage.Store, d *sql.DB) library.Result {
 	t.Helper()
-	r, err := library.Index(context.Background(), st, d)
+	r, err := library.Index(context.Background(), st, d, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -291,5 +291,35 @@ func TestIndexRehashesAnUploadedAsset(t *testing.T) {
 	var sha string
 	if err := d.QueryRow(`SELECT sha256 FROM assets WHERE id = ?`, id).Scan(&sha); err != nil || sha != hex.EncodeToString(sum[:]) {
 		t.Fatalf("sha %q, %v", sha, err)
+	}
+}
+
+func TestIndexReportsReadingOnlyForWhatItReads(t *testing.T) {
+	fake, st, d := setup(t)
+	fake.Put(_day+"a.jpg", []byte("aa"))
+	fake.Put(_day+"b.jpg", []byte("bbb"))
+	run(t, st, d)
+	fake.Put(_day+"c.jpg", []byte("cccc"))
+	fake.Put(_day+"copy.jpg", []byte("aa")) // a duplicate is read once, then remembered
+
+	var got []library.Reading
+	if _, err := library.Index(context.Background(), st, d, func(r library.Reading) { got = append(got, r) }); err != nil {
+		t.Fatal(err)
+	}
+	want := []library.Reading{{Total: 2, TotalBytes: 6}, {Done: 1, Total: 2, DoneBytes: 2, TotalBytes: 6}, {Done: 2, Total: 2, DoneBytes: 6, TotalBytes: 6}}
+	if len(got) != len(want) {
+		t.Fatalf("calls = %+v, want %+v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] && i != 1 { // the two new objects may be read in either order
+			t.Errorf("call %d = %+v, want %+v", i, got[i], want[i])
+		}
+	}
+	got = nil
+	if _, err := library.Index(context.Background(), st, d, func(r library.Reading) { got = append(got, r) }); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0] != (library.Reading{}) {
+		t.Errorf("third run calls = %+v, want one empty report (the duplicate is remembered)", got)
 	}
 }

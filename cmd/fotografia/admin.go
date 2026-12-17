@@ -64,12 +64,12 @@ func runIndex(ctx context.Context, getenv func(string) string, retryFailed bool)
 		}
 		fmt.Printf("retrying %d failed thumbnails\n", n)
 	}
-	res, err := library.Index(ctx, store, d)
+	res, err := library.Index(ctx, store, d, nil)
 	if err != nil {
 		return err
 	}
 	fmt.Printf("added %d, changed %d, hidden %d, moved %d, duplicates %d, failed %d\n", res.Added, res.Changed, res.Hidden, res.Moved, res.Duplicates, res.Failed)
-	n := svc.Run(ctx)
+	n := svc.Run(ctx, nil)
 	fmt.Printf("thumbnails: %d assets handled\n", n)
 	return nil
 }

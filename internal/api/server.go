@@ -36,6 +36,7 @@ type Server struct {
 	zips    zipCount
 	// indexing counts the index runs in progress; a folder move refuses to start while it is above zero.
 	indexing atomic.Int32
+	prog     progress        // where the index run stands, for GET /api/index
 	ctx      context.Context // lives as long as the server; Close cancels it
 	cancel   context.CancelFunc
 }
@@ -82,7 +83,8 @@ func (s *Server) Routes(spa fs.FS) http.Handler {
 	// auth.TestRoutesNeedTheSessionExceptLogin.
 	s.auth.Routes(mux, public, admin)
 	mux.Handle("GET /api/events", admin(s.events))
-	mux.Handle("POST /api/index", admin(s.index))
+	mux.Handle("POST /api/index", admin(s.startIndex))
+	mux.Handle("GET /api/index", admin(s.indexStatus))
 	mux.Handle("GET /api/settings/status", admin(s.settingsStatus))
 	mux.Handle("GET /api/assets/{id}/thumb/{size}", admin(s.thumb))
 	mux.Handle("GET /api/folders", admin(s.folders))

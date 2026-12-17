@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -131,7 +132,7 @@ func service(t *testing.T, files map[string][]byte) (*thumbs.Service, *sql.DB) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = d.Close() })
-	if _, err := library.Index(context.Background(), st, d); err != nil {
+	if _, err := library.Index(context.Background(), st, d, nil); err != nil {
 		t.Fatal(err)
 	}
 	return &thumbs.Service{Store: st, DB: d, Dir: testutil.TempDir(t)}, d
@@ -143,8 +144,12 @@ func TestRunGeneratesThumbsMarksFailuresAndDoesNotRetryThem(t *testing.T) {
 		day + "a.jpg": fixture(t, "photo.jpg"), day + "b.ARW": fixture(t, "sample.arw"), day + "c.mp4": fixture(t, "clip.mp4"),
 		day + "-bad.jpg": []byte("corrupt"), // a name that starts with "-" is never part of a command line
 	})
-	if n := s.Run(context.Background()); n != 4 {
+	var ticks [][2]int
+	if n := s.Run(context.Background(), func(done, total int) { ticks = append(ticks, [2]int{done, total}) }); n != 4 {
 		t.Fatalf("Run handled %d assets, want 4", n)
+	}
+	if want := [][2]int{{0, 4}, {1, 4}, {2, 4}, {3, 4}, {4, 4}}; !reflect.DeepEqual(ticks, want) {
+		t.Errorf("progress = %v, want %v", ticks, want)
 	}
 	var ok, failed int
 	row := d.QueryRow(`SELECT COUNT(*) FILTER (WHERE width > 0 AND thumb_failed = 0), COUNT(*) FILTER (WHERE thumb_failed = 1) FROM assets`)
@@ -158,14 +163,14 @@ func TestRunGeneratesThumbsMarksFailuresAndDoesNotRetryThem(t *testing.T) {
 	if taken != "2024-05-17T14:30:05" || !bytes.Contains([]byte(exif), []byte(`"Make":"TestCam"`)) || mime != "image/jpeg" {
 		t.Errorf("taken_at %q, exif_json %q, mime %q", taken, exif, mime)
 	}
-	if n := s.Run(context.Background()); n != 0 {
+	if n := s.Run(context.Background(), nil); n != 0 {
 		t.Errorf("second Run handled %d assets, want 0 (done or failed)", n)
 	}
 }
 
 func TestEnsureRegeneratesAMissingFile(t *testing.T) {
 	s, d := service(t, map[string][]byte{"2026/2026-12_Evento/a.jpg": fixture(t, "photo.jpg")})
-	s.Run(context.Background())
+	s.Run(context.Background(), nil)
 	var id int64
 	if err := d.QueryRow(`SELECT id FROM assets`).Scan(&id); err != nil {
 		t.Fatal(err)
@@ -237,7 +242,7 @@ func TestOnlyAFileProblemMarksThumbFailed(t *testing.T) {
 
 	s, d := service(t, files)
 	s.Store = brokenStore{s.Store}
-	s.Run(context.Background())
+	s.Run(context.Background(), nil)
 	if n := failedCount(t, d); n != 0 {
 		t.Errorf("a storage error marked %d assets failed", n)
 	}
@@ -248,13 +253,13 @@ func TestOnlyAFileProblemMarksThumbFailed(t *testing.T) {
 		cancel() // shutdown arrives while the tools run
 		return thumbs.Generate(ctx, r, mime)
 	})
-	s.Run(ctx)
+	s.Run(ctx, nil)
 	if n := failedCount(t, d); n != 0 {
 		t.Errorf("a cancelled context marked %d assets failed", n)
 	}
 
 	s, d = service(t, map[string][]byte{"2026/2026-12_Evento/bad.jpg": []byte("corrupt")})
-	s.Run(context.Background())
+	s.Run(context.Background(), nil)
 	if n := failedCount(t, d); n != 1 {
 		t.Fatalf("a corrupt file marked %d assets failed, want 1", n)
 	}
@@ -280,7 +285,7 @@ func TestEnsureSharesTheSlotsAndMakesEachMissingFileOnce(t *testing.T) {
 		now.Add(-1)
 		return thumbs.Generate(ctx, r, mime)
 	})
-	s.Run(context.Background())
+	s.Run(context.Background(), nil)
 	if calls.Load() != 4 || peak.Load() > 2 {
 		t.Fatalf("Run: %d calls, %d at once", calls.Load(), peak.Load())
 	}

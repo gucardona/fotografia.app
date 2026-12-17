@@ -277,7 +277,7 @@ func (s *Server) completeUpload(w http.ResponseWriter, r *http.Request) error {
 	s.bg.Add(1)
 	go func() { // the thumbnail is made after the response, like after an index run
 		defer s.bg.Done()
-		s.thumbs.Run(s.ctx)
+		s.thumbs.Run(s.ctx, nil)
 	}()
 	httpx.WriteJSON(w, http.StatusOK, map[string]int64{"id": assetID})
 	return nil
