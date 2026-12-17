@@ -10,8 +10,12 @@ import (
 // _visible selects the assets the gallery shows: photos and videos that are neither in the trash nor gone from the bucket.
 const _visible = `a.kind IN ('photo','video') AND a.deleted_at IS NULL AND a.hidden = 0`
 
-// _orderKey sorts by the date the camera wrote, then by id; an asset without a date goes last ('~' follows every digit).
-const _orderKey = `COALESCE(a.taken_at, '~')`
+// _untimed follows the day of an asset the camera gave no time ("T~" sorts after every "Thh:mm:ss"), so it ends its day.
+const _untimed = "T~"
+
+// _orderKey sorts by the camera's time, then by id; an asset without one sorts at the end of its day, and one with no
+// day at all goes last ('~' follows every digit).
+const _orderKey = `COALESCE(a.taken_at, a.day || 'T~', '~')`
 
 // _subtree lists a folder and everything under it, with the folder id as its first parameter.
 const _subtree = `WITH RECURSIVE sub(id) AS (SELECT ? UNION ALL SELECT f.id FROM folders f JOIN sub ON f.parent_id = sub.id)`

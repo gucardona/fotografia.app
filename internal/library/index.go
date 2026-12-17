@@ -72,9 +72,10 @@ func Index(ctx context.Context, store storage.Store, db *sql.DB, onRead func(Rea
 	listed := map[string]bool{}
 	if err := store.List(ctx, "", func(o storage.Object) error {
 		// a folder placeholder, or the marker B2's web console leaves in an "empty folder", is not a file;
-		// Lightroom/ and Scripts/ hold the PC's catalog backups, presets and scripts, which are not photos
+		// Lightroom/ and Scripts/ hold the PC's catalog backups, presets and scripts, and fotografia.app/ the app's own
+		// database backups; none of them are photos
 		if !strings.HasSuffix(o.Key, "/") && path.Base(o.Key) != ".bzEmpty" &&
-			!strings.HasPrefix(o.Key, "Lightroom/") && !strings.HasPrefix(o.Key, "Scripts/") {
+			!strings.HasPrefix(o.Key, "Lightroom/") && !strings.HasPrefix(o.Key, "Scripts/") && !strings.HasPrefix(o.Key, "fotografia.app/") {
 			objs = append(objs, o)
 			listed[o.Key] = true
 		}
@@ -150,8 +151,8 @@ func Index(ctx context.Context, store storage.Store, db *sql.DB, onRead func(Rea
 		case twinned:
 			var fid int64
 			if fid, err = folderOf(ctx, db, folders, o.Key); err == nil {
-				_, err = db.ExecContext(ctx, `UPDATE assets SET key = ?, folder_id = ?, kind = ?, mime = ?, size = ?, etag = ?, hidden = 0 WHERE id = ?`,
-					o.Key, fid, kindOf(o.Key), mime.TypeByExtension(path.Ext(o.Key)), o.Size, o.ETag, twin.id)
+				_, err = db.ExecContext(ctx, `UPDATE assets SET key = ?, folder_id = ?, kind = ?, mime = ?, size = ?, etag = ?, hidden = 0, day = COALESCE(substr(taken_at, 1, 10), NULLIF(?, '')) WHERE id = ?`,
+					o.Key, fid, kindOf(o.Key), mime.TypeByExtension(path.Ext(o.Key)), o.Size, o.ETag, DayOf(o.Key), twin.id)
 			}
 			id = twin.id
 			delete(byKey, twin.key)
@@ -259,9 +260,9 @@ func hash(ctx context.Context, store storage.Store, key string) (string, error) 
 // insert records a new object and reports whether it did: a row that a concurrent run just made (same key or
 // content) is left alone. A content that was purged goes straight to the trash instead of the gallery.
 func insert(ctx context.Context, db *sql.DB, folderID int64, o storage.Object, sha string) (bool, error) {
-	r, err := db.ExecContext(ctx, `INSERT OR IGNORE INTO assets (folder_id, key, kind, sha256, size, etag, mime, deleted_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, CASE WHEN EXISTS (SELECT 1 FROM purged WHERE sha256 = ?) THEN ? END)`,
-		folderID, o.Key, kindOf(o.Key), sha, o.Size, o.ETag, mime.TypeByExtension(path.Ext(o.Key)), sha, time.Now().UTC().Format("2006-01-02T15:04:05Z"))
+	r, err := db.ExecContext(ctx, `INSERT OR IGNORE INTO assets (folder_id, key, kind, sha256, size, etag, mime, day, deleted_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''), CASE WHEN EXISTS (SELECT 1 FROM purged WHERE sha256 = ?) THEN ? END)`,
+		folderID, o.Key, kindOf(o.Key), sha, o.Size, o.ETag, mime.TypeByExtension(path.Ext(o.Key)), DayOf(o.Key), sha, time.Now().UTC().Format("2006-01-02T15:04:05Z"))
 	if err != nil {
 		return false, err
 	}
@@ -332,7 +333,7 @@ func AddUploaded(ctx context.Context, db *sql.DB, key string, size int64, sha st
 		return 0, err
 	}
 	var id int64
-	err = db.QueryRowContext(ctx, `INSERT INTO assets (folder_id, key, kind, sha256, size, etag, mime) VALUES (?, ?, ?, ?, ?, '', ?) RETURNING id`,
-		fid, key, kindOf(key), sha, size, mime.TypeByExtension(path.Ext(key))).Scan(&id)
+	err = db.QueryRowContext(ctx, `INSERT INTO assets (folder_id, key, kind, sha256, size, etag, mime, day) VALUES (?, ?, ?, ?, ?, '', ?, NULLIF(?, '')) RETURNING id`,
+		fid, key, kindOf(key), sha, size, mime.TypeByExtension(path.Ext(key)), DayOf(key)).Scan(&id)
 	return id, err
 }

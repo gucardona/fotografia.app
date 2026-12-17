@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"log/slog"
 	"net/http"
 	"sync"
@@ -16,6 +17,10 @@ import (
 const (
 	_listing, _reading, _thumbnails, _done, _failed = "listing", "reading", "thumbnails", "done", "failed"
 )
+
+// _thumbWait is how long the thumbnail loop that runs beside the reading waits between runs. A run lists everything
+// pending, so the pause costs little, and a thumbnail that fails on a storage error is not retried in a hot loop.
+const _thumbWait = 15 * time.Second
 
 // indexProgress is where the run in progress (or the last one) stands, kept in memory: a restart loses it.
 type indexProgress struct {
@@ -74,56 +79,85 @@ func (s *Server) startIndex(w http.ResponseWriter, _ *http.Request) error {
 	if err != nil {
 		return err
 	}
-	if err := s.begin(store); err != nil {
+	if _, err := s.begin(store); err != nil {
 		return err
 	}
 	httpx.WriteJSON(w, http.StatusAccepted, s.prog.snapshot(s.Now()))
 	return nil
 }
 
-// begin starts the run unless one is going.
-func (s *Server) begin(store storage.Store) error {
+// begin starts the run unless one is going, and says whether it started one.
+func (s *Server) begin(store storage.Store) (bool, error) {
 	s.prog.mu.Lock()
 	defer s.prog.mu.Unlock()
-	if !s.prog.active() {
-		s.indexing.Add(1) // before looking at the move jobs: a move that starts now sees this run and refuses
-		if active, err := jobs.MoveActive(s.ctx, s.DB); err != nil {
-			s.indexing.Add(-1)
-			return err
-		} else if active {
-			s.indexing.Add(-1)
-			return httpx.ErrConflict("Há uma pasta sendo movida. Espere ela terminar para sincronizar")
-		}
-		now := s.Now()
-		s.prog.p = indexProgress{Phase: _listing, StartedAt: &now, phaseAt: now}
-		s.bg.Add(1)
-		go func() { // outlives the request on purpose: a locked phone or a closed tab must not stop it
-			defer s.bg.Done()
-			defer s.indexing.Add(-1)
-			res, err := library.Index(s.ctx, store, s.DB, func(r library.Reading) {
-				s.prog.update(s.Now(), func(p *indexProgress) {
-					p.Phase, p.ObjectsDone, p.ObjectsTotal, p.BytesDone, p.BytesTotal = _reading, r.Done, r.Total, r.DoneBytes, r.TotalBytes
-				})
-			})
-			if err != nil {
-				slog.ErrorContext(s.ctx, "index failed", "err", err)
-				s.prog.update(s.Now(), func(p *indexProgress) {
-					p.Phase, p.Error = _failed, "A indexação falhou. Veja o registro do servidor."
-				})
-				return
-			}
-			s.prog.update(s.Now(), func(p *indexProgress) { p.Phase, p.Result = _thumbnails, &res })
-			s.thumbs.Run(s.ctx, func(done, total int) {
-				s.prog.update(s.Now(), func(p *indexProgress) { p.ThumbsDone, p.ThumbsTotal = done, total })
-			})
-			s.prog.update(s.Now(), func(p *indexProgress) { p.Phase = _done })
-		}()
+	if s.prog.active() {
+		return false, nil
 	}
-	return nil
+	s.indexing.Add(1) // before looking at the move jobs: a move that starts now sees this run and refuses
+	if active, err := jobs.MoveActive(s.ctx, s.DB); err != nil {
+		s.indexing.Add(-1)
+		return false, err
+	} else if active {
+		s.indexing.Add(-1)
+		return false, httpx.ErrConflict("Há uma pasta sendo movida. Espere ela terminar para sincronizar")
+	}
+	now := s.Now()
+	s.prog.p = indexProgress{Phase: _listing, StartedAt: &now, phaseAt: now}
+	s.bg.Add(1)
+	go func() { // outlives the request on purpose: a locked phone or a closed tab must not stop it
+		defer s.bg.Done()
+		defer s.indexing.Add(-1)
+		stop, looped := make(chan struct{}), make(chan struct{})
+		go func() { defer close(looped); s.thumbsWhileReading(stop) }()
+		res, err := library.Index(s.ctx, store, s.DB, func(r library.Reading) {
+			s.prog.update(s.Now(), func(p *indexProgress) {
+				p.Phase, p.ObjectsDone, p.ObjectsTotal, p.BytesDone, p.BytesTotal = _reading, r.Done, r.Total, r.DoneBytes, r.TotalBytes
+			})
+		})
+		close(stop)
+		<-looped // a run in hand finishes its thumbnails; the last Run below picks up the rest
+		if err != nil {
+			slog.ErrorContext(s.ctx, "index failed", "err", err)
+			s.prog.update(s.Now(), func(p *indexProgress) {
+				p.Phase, p.Error = _failed, "A indexação falhou. Veja o registro do servidor."
+			})
+			return
+		}
+		s.prog.update(s.Now(), func(p *indexProgress) { p.Phase, p.Result, p.ThumbsDone, p.ThumbsTotal = _thumbnails, &res, 0, 0 })
+		s.thumbs.Run(s.ctx, func(done, total int) {
+			s.prog.update(s.Now(), func(p *indexProgress) { p.ThumbsDone, p.ThumbsTotal = done, total })
+		})
+		s.prog.update(s.Now(), func(p *indexProgress) { p.Phase = _done })
+	}()
+	return true, nil
 }
 
 // indexStatus answers where the last run stands, or {"phase":"idle"} when the server has not run one yet.
 func (s *Server) indexStatus(w http.ResponseWriter, _ *http.Request) error {
 	httpx.WriteJSON(w, http.StatusOK, s.prog.snapshot(s.Now()))
 	return nil
+}
+
+// thumbsWhileReading runs the thumbnails beside the reading, so the gallery fills in before the last object is
+// read: a run and a pause, until stop closes or the server does. thumbs.Run serialises itself and takes only
+// assets without a size, so no thumbnail is made twice, and what the reading adds after a run's listing is found by
+// the next run. It uses the same two workers as the last phase. A run in hand always finishes its listing.
+func (s *Server) thumbsWhileReading(stop <-chan struct{}) {
+	wait := cmp.Or(s.thumbWait, _thumbWait)
+	base := 0 // thumbnails of the runs already over
+	for {
+		s.thumbs.Run(s.ctx, func(done, total int) {
+			s.prog.update(s.Now(), func(p *indexProgress) { p.ThumbsDone, p.ThumbsTotal = base+done, base+total })
+		})
+		s.prog.mu.Lock()
+		base = s.prog.p.ThumbsDone
+		s.prog.mu.Unlock()
+		select {
+		case <-stop:
+			return
+		case <-s.ctx.Done():
+			return
+		case <-time.After(wait):
+		}
+	}
 }

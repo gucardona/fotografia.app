@@ -16,6 +16,7 @@ import (
 	"fotografia/internal/config"
 	"fotografia/internal/events"
 	"fotografia/internal/jobs"
+	"fotografia/internal/library"
 	"fotografia/internal/share"
 	"fotografia/internal/storage"
 	"fotografia/internal/thumbs"
@@ -39,6 +40,8 @@ type Server struct {
 	prog     progress        // where the index run stands, for GET /api/index
 	ctx      context.Context // lives as long as the server; Close cancels it
 	cancel   context.CancelFunc
+	// thumbWait overrides _thumbWait, for tests.
+	thumbWait time.Duration
 }
 
 // New returns a Server ready to route requests.
@@ -54,6 +57,9 @@ func New(db *sql.DB, cfg config.Config, bus *events.Bus, log *slog.Logger) *Serv
 	}
 	if err := jobs.FailInterrupted(context.Background(), db); err != nil { // a move the last run did not finish
 		log.Error("mark interrupted moves", "err", err)
+	}
+	if err := library.BackfillDays(context.Background(), db); err != nil { // the day of the rows made before the day column
+		log.Error("fill the day of the assets", "err", err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Server{Env: env, auth: auth.New(env, httpx.NewRateLimiter(10, 15*time.Minute)), thumbs: svc, ctx: ctx, cancel: cancel,
@@ -86,10 +92,14 @@ func (s *Server) Routes(spa fs.FS) http.Handler {
 	mux.Handle("POST /api/index", admin(s.startIndex))
 	mux.Handle("GET /api/index", admin(s.indexStatus))
 	mux.Handle("GET /api/settings/status", admin(s.settingsStatus))
+	mux.Handle("GET /api/settings/auto-index", admin(s.getAutoIndex))
+	mux.Handle("PUT /api/settings/auto-index", admin(s.putAutoIndex))
 	mux.Handle("GET /api/assets/{id}/thumb/{size}", admin(s.thumb))
 	mux.Handle("GET /api/folders", admin(s.folders))
 	mux.Handle("PATCH /api/folders/{id}", admin(s.setCover))
 	mux.Handle("GET /api/folders/{id}/assets", admin(s.folderAssets))
+	mux.Handle("GET /api/assets", admin(s.allAssets))
+	mux.Handle("GET /api/assets/facets", admin(s.assetFacets))
 	mux.Handle("GET /api/assets/{id}", admin(s.asset))
 	mux.Handle("PATCH /api/assets/{id}", admin(s.setFavorite))
 	mux.Handle("GET /api/assets/{id}/download", admin(s.download))

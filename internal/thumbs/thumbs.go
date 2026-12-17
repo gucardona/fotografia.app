@@ -23,6 +23,7 @@ import (
 	"sync"
 	"time"
 
+	"fotografia/internal/library"
 	"fotografia/internal/storage"
 )
 
@@ -455,7 +456,8 @@ func (s *Service) make(ctx context.Context, id int64) (err error) {
 		exif = string(j)
 	}
 	_, err = s.DB.ExecContext(ctx, `UPDATE assets SET width = ?, height = ?, taken_at = ?, exif_json = ?,
-		mime = CASE WHEN mime = '' THEN ? ELSE mime END, thumb_failed = 0 WHERE id = ?`, res.Width, res.Height, taken, exif, mt, id)
+		mime = CASE WHEN mime = '' THEN ? ELSE mime END, thumb_failed = 0,
+		day = COALESCE(substr(?, 1, 10), NULLIF(?, '')) WHERE id = ?`, res.Width, res.Height, taken, exif, mt, taken, library.DayOf(key), id)
 	return err
 }
 

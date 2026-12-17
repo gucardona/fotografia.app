@@ -28,3 +28,19 @@ func TestParseKey(t *testing.T) {
 		}
 	}
 }
+
+func TestDayOf(t *testing.T) {
+	for key, want := range map[string]string{
+		"2026/2026-09_Serra/2026-09-06_Rio/01-Originals/a.jpg": "2026-09-06",
+		"2026/2026-09_Serra/2026-09-06_Rio/a.jpg":              "2026-09-06",
+		"2026/2026-09_Serra/2026-09-xx_Rio/a.jpg":              "", // the day is unknown
+		"2026/2026-09_Serra/2026-02-31_Rio/a.jpg":              "", // not a date
+		"2026/2026-12_Evento/a.jpg":                            "", // an event without day folders
+		"random/file.jpg":                                      "",
+		"_presets/look.xmp":                                    "",
+	} {
+		if got := DayOf(key); got != want {
+			t.Errorf("DayOf(%q) = %q, want %q", key, got, want)
+		}
+	}
+}

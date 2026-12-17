@@ -194,10 +194,10 @@ func commitMove(ctx context.Context, db *sql.DB, folderID int64, old, newPath st
 	}
 	for _, it := range items {
 		e, ok := etags[it.id]
-		q := `UPDATE assets SET key = ? WHERE id = ? AND key = ?`
-		args := []any{it.to, it.id, it.from}
+		q := `UPDATE assets SET key = ?, day = COALESCE(substr(taken_at, 1, 10), NULLIF(?, '')) WHERE id = ? AND key = ?`
+		args := []any{it.to, library.DayOf(it.to), it.id, it.from}
 		if ok { // the copy's own ETag, so the index does not read the file again
-			q, args = `UPDATE assets SET key = ?, etag = ? WHERE id = ? AND key = ?`, []any{it.to, e, it.id, it.from}
+			q, args = `UPDATE assets SET key = ?, etag = ?, day = COALESCE(substr(taken_at, 1, 10), NULLIF(?, '')) WHERE id = ? AND key = ?`, []any{it.to, e, library.DayOf(it.to), it.id, it.from}
 		}
 		if r, err := tx.ExecContext(ctx, q, args...); err != nil {
 			return err

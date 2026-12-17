@@ -1,7 +1,7 @@
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { ApiError, api } from "./client";
-import type { Album, AssetDetail, AssetPage, FolderNode, Me, OpenUpload, Share, TrashPage } from "./types";
+import type { Album, AssetDetail, AssetPage, Facets, FolderNode, Me, OpenUpload, Share, TrashPage } from "./types";
 
 export const useMe = () => useQuery({ queryKey: ["me"], queryFn: () => api.get<Me>("/me"), staleTime: 60_000 });
 
@@ -19,6 +19,18 @@ export const useFolderAssets = (id: number) =>
     queryFn: ({ pageParam }) => api.get<AssetPage>(`/folders/${id}/assets?cursor=${encodeURIComponent(pageParam)}`),
     getNextPageParam: (p) => p.next_cursor ?? undefined,
   });
+
+/** Every photo in one timeline, newest day first, a page at a time; `filters` is the query string of the filters (no cursor). */
+export const useAllAssets = (filters: string) =>
+  useInfiniteQuery({
+    queryKey: ["all-assets", filters],
+    initialPageParam: "",
+    queryFn: ({ pageParam }) => api.get<AssetPage>(`/assets?${filters}${filters ? "&" : ""}cursor=${encodeURIComponent(pageParam)}`),
+    getNextPageParam: (p) => p.next_cursor ?? undefined,
+  });
+
+/** The cameras and lenses the filters of Fotos offer. */
+export const useFacets = () => useQuery({ queryKey: ["asset-facets"], queryFn: () => api.get<Facets>("/assets/facets") });
 
 /** One asset's detail; a 404 (trashed, gone, not a photo) is final, so it is not retried. */
 export const useAsset = (id: number) =>

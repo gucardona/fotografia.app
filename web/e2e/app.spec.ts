@@ -26,9 +26,9 @@ test("a wrong password shows the message and stays on the login", async ({ page 
   await expect(page).toHaveURL(/\/login$/);
 });
 
-test("signs in to the Galeria with the four destinations, and signs out through Ajustes", async ({ page }) => {
+test("signs in to the Galeria with the five destinations, and signs out through Ajustes", async ({ page }) => {
   await signIn(page);
-  for (const name of ["Galeria", "Álbuns", "Links", "Lixeira"]) {
+  for (const name of ["Galeria", "Fotos", "Álbuns", "Links", "Lixeira"]) {
     await expect(page.getByRole("navigation", { name: "Navegação" }).filter({ visible: true }).getByRole("link", { name })).toBeVisible();
   }
 
@@ -104,6 +104,54 @@ test("opens a folder and a photo, favorites it and puts it in a new album", asyn
   await page.getByRole("button", { name: "Excluir álbum" }).click();
   await page.getByRole("button", { name: "Confirmar exclusão" }).click();
   await expect(page.getByText(/Nenhum álbum ainda/)).toBeVisible();
+});
+
+test("Fotos shows every photo by day, filters by type and favorites, and opens one in the viewer", async ({ page }) => {
+  await signIn(page);
+  const nav = page.getByRole("navigation", { name: "Navegação" }).filter({ visible: true });
+  await nav.getByRole("link", { name: "Fotos" }).click();
+  await expect(page).toHaveURL(/\/fotos$/);
+  await expect(page.getByRole("heading", { name: "Fotos", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "7 de setembro de 2026" })).toBeVisible(); // newest day first
+  await expect(page.getByRole("heading", { name: "6 de setembro de 2026" })).toBeVisible();
+  await expect(page.getByRole("img", { name: "rio-01.jpg" })).toHaveJSProperty("naturalWidth", 640);
+
+  const filters = page.getByRole("button", { name: "Filtros", exact: true });
+  const filter = async () => { // on a phone the fields sit behind the Filtros button, in a sheet
+    if (await filters.isVisible()) await filters.click();
+    return page.getByRole("dialog", { name: "Filtros" }).or(page.locator(".filters")).first();
+  };
+  const close = async () => { if (await filters.isVisible()) await page.getByRole("dialog", { name: "Filtros" }).getByRole("button", { name: "Fechar" }).click(); };
+
+  let f = await filter();
+  await f.getByLabel("Tipo").selectOption("video");
+  await expect(page).toHaveURL(/kind=video/);
+  await expect(page.getByRole("button", { name: "Abrir rio-02.jpg" })).toHaveCount(0); // an upload of another test may be a video, so no empty state here
+  await f.getByLabel("Tipo").selectOption("photo");
+  await expect(page.getByRole("button", { name: "Abrir rio-02.jpg" })).toBeVisible();
+  await f.getByRole("button", { name: "Limpar filtros" }).click();
+  await expect(page).toHaveURL(/\/fotos$/);
+  await close();
+
+  await page.getByRole("button", { name: "Abrir rio-02.jpg" }).click();
+  const viewer = page.getByRole("dialog", { name: "rio-02.jpg" });
+  await viewer.getByRole("button", { name: "Favorita" }).click();
+  await expect(viewer.getByRole("button", { name: "Favorita", pressed: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  f = await filter();
+  await f.getByRole("switch", { name: "Só favoritas" }).click();
+  await expect(page).toHaveURL(/favorite=1/);
+  await expect(page.getByRole("button", { name: "Abrir rio-02.jpg" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Abrir rio-01.jpg" })).toHaveCount(0);
+  await close();
+  await page.getByRole("button", { name: "Abrir rio-02.jpg" }).click();
+  const again = page.getByRole("dialog", { name: "rio-02.jpg" });
+  await expect(again.getByText("ISO 400")).toBeVisible();
+  await expect(page).toHaveURL(/favorite=1&foto=2$/); // the filters stay in the URL with the viewer open
+  await again.getByRole("button", { name: "Favorita" }).click(); // undo, so the other viewport starts clean
+  await expect(again.getByRole("button", { name: "Favorita", pressed: false })).toBeVisible();
+  await page.keyboard.press("Escape");
 });
 
 test("/healthz answers ok", async ({ request }) => {
@@ -321,6 +369,18 @@ test("an original download follows the redirect to the bucket", async ({ page, b
   await v.waitForURL(/127\.0\.0\.1:18081\/e2e-bucket\/.*X-Amz-Expires=300/);
   expect((await (await v.context().request.get(v.url())).body()).length).toBe(photo.length);
   await visitor.close();
+});
+
+test("Ajustes keeps the automatic index schedule after a reload", async ({ page }) => {
+  await signIn(page);
+  await page.getByRole("link", { name: "Ajustes" }).filter({ visible: true }).click();
+  const mode = page.getByLabel("Indexação automática");
+  for (const [label, value] of [["A cada 6 horas", "every6h"], ["Desligada", "off"]]) { // ends off, so no run starts under the tests after it
+    await mode.selectOption({ label });
+    await expect(page.getByText("Ajuste salvo")).toBeVisible();
+    await page.reload();
+    await expect(mode).toHaveValue(value);
+  }
 });
 
 test("Ajustes shows the bucket status and Indexar agora reports the counts", async ({ page }) => {

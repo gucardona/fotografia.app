@@ -28,13 +28,13 @@ const signedIn = () => mockFetch((url) => (url === "/api/me" ? { body: { user: a
 const signedOut = () => mockFetch({ status: 401, body: { error: { code: "unauthenticated", message: "Faça login para continuar" } } });
 
 describe("the app shell", () => {
-  it("shows an empty Galeria with the four destinations, on the sidebar and the tab bar", async () => {
+  it("shows an empty Galeria with the five destinations, on the sidebar and the tab bar", async () => {
     signedIn();
     renderAt("/");
     expect(await screen.findByRole("heading", { name: "Galeria" })).toBeTruthy();
     expect(await screen.findByText("Nenhuma foto ainda.")).toBeTruthy();
     for (const nav of screen.getAllByRole("navigation", { name: "Navegação" })) {
-      expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual(["Galeria", "Álbuns", "Links", "Lixeira"]);
+      expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual(["Galeria", "Fotos", "Álbuns", "Links", "Lixeira"]);
     }
   });
 

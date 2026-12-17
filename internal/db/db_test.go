@@ -118,11 +118,11 @@ func TestOpenCreatesTheBaseline(t *testing.T) {
 		}
 		tables = append(tables, n)
 	}
-	if got := strings.Join(tables, ","); got != "album_assets,albums,assets,folders,move_jobs,purged,sessions,shares,skipped,uploads,users" {
-		t.Errorf("tables = %s, want album_assets,albums,assets,folders,move_jobs,purged,sessions,shares,skipped,uploads,users", got)
+	if got := strings.Join(tables, ","); got != "album_assets,albums,assets,folders,move_jobs,purged,sessions,settings,shares,skipped,uploads,users" {
+		t.Errorf("tables = %s, want album_assets,albums,assets,folders,move_jobs,purged,sessions,settings,shares,skipped,uploads,users", got)
 	}
-	if v := count(t, d, `PRAGMA user_version`); v != 6 || v != latestVersion() {
-		t.Errorf("user_version = %d, want 6 (the baseline plus the library, albums, uploads, move_jobs and shares migrations)", v)
+	if v := count(t, d, `PRAGMA user_version`); v != 8 || v != latestVersion() {
+		t.Errorf("user_version = %d, want 8 (the baseline plus the library, albums, uploads, move_jobs, shares, settings and asset day migrations)", v)
 	}
 }
 
@@ -145,7 +145,7 @@ func TestOpenIsIdempotent(t *testing.T) {
 }
 
 func TestOpenRefusesUnknownVersions(t *testing.T) {
-	for _, v := range []int{7, 9} { // newer than this binary knows
+	for _, v := range []int{9, 10} { // newer than this binary knows
 		path := filepath.Join(testutil.TempDir(t), "t.db")
 		raw, err := sql.Open("sqlite", path)
 		if err != nil {
@@ -327,5 +327,33 @@ func TestSharesMigrationRollback(t *testing.T) {
 	mustExec(t, d, `DROP TABLE shares; PRAGMA user_version = 5;`)
 	if count(t, d, `PRAGMA user_version`) != 5 || count(t, d, `SELECT COUNT(*) FROM move_jobs`) != 0 {
 		t.Error("the rollback should leave version 5 and the move_jobs table")
+	}
+}
+
+// A setting is one row per key, and the rollback the 0007 header documents leaves the version 6 tables.
+func TestSettingsMigrationRollback(t *testing.T) {
+	d := openTemp(t)
+	mustExec(t, d, `INSERT INTO settings (key, value) VALUES ('auto_index', 'off')`)
+	if _, err := d.Exec(`INSERT INTO settings (key, value) VALUES ('auto_index', 'daily')`); err == nil {
+		t.Error("a duplicate key was accepted")
+	}
+	mustExec(t, d, `DROP TABLE settings; PRAGMA user_version = 6;`)
+	if count(t, d, `PRAGMA user_version`) != 6 || count(t, d, `SELECT COUNT(*) FROM shares`) != 0 {
+		t.Error("the rollback should leave version 6 and the shares table")
+	}
+}
+
+// The 0008 migration adds the day column to existing rows as NULL (the server fills it at start), and the rollback its
+// header documents leaves the version 7 tables.
+func TestAssetDayMigration(t *testing.T) {
+	d := openTemp(t)
+	mustExec(t, d, `INSERT INTO folders (id, name, path) VALUES (1, 'x', 'x')`)
+	mustExec(t, d, `INSERT INTO assets (id, folder_id, key, kind, sha256, size, etag) VALUES (1, 1, 'k', 'photo', 'h', 1, 'e')`)
+	if count(t, d, `SELECT COUNT(*) FROM assets WHERE day IS NULL`) != 1 {
+		t.Error("a row without a day should read NULL")
+	}
+	mustExec(t, d, `DROP INDEX assets_day; ALTER TABLE assets DROP COLUMN day; PRAGMA user_version = 7;`)
+	if count(t, d, `PRAGMA user_version`) != 7 || count(t, d, `SELECT COUNT(*) FROM settings`) != 0 {
+		t.Error("the rollback should leave version 7 and the settings table")
 	}
 }
