@@ -36,12 +36,24 @@ const lastRun = (iso: string) => {
 
 const _active = ["listing", "reading", "thumbnails"];
 
+/** The lines of the status: one, or two while reading with thumbnails already made. */
+function progressLines(p: IndexProgress | undefined): string[] {
+  switch (p?.phase) {
+    case "reading": {
+      // the percentage follows the bytes, like the estimate; objects only when there are no bytes (empty files)
+      const pc = p.bytes_total ? pct(p.bytes_done, p.bytes_total) : pct(p.objects_done, p.objects_total);
+      const line = `Lendo arquivos: ${_num.format(p.objects_done)} de ${_num.format(p.objects_total)} · ${_gb.format(p.bytes_done / 1e9)} de ${_gb.format(p.bytes_total / 1e9)} GB (${pc}%) · ${remaining(p.phase_seconds, p.bytes_done, p.bytes_total)}`;
+      return p.thumbs_done > 0 ? [line, `Miniaturas: ${_num.format(p.thumbs_done)} prontas`] : [line];
+    }
+    default:
+      return [progressText(p)];
+  }
+}
+
 function progressText(p: IndexProgress | undefined) {
   switch (p?.phase) {
     case "listing":
       return "Listando o armazenamento…";
-    case "reading":
-      return `Lendo arquivos: ${_num.format(p.objects_done)} de ${_num.format(p.objects_total)} (${pct(p.objects_done, p.objects_total)}%) · ${_gb.format(p.bytes_done / 1e9)} de ${_gb.format(p.bytes_total / 1e9)} GB · ${remaining(p.phase_seconds, p.bytes_done, p.bytes_total)}`;
     case "thumbnails":
       return `Miniaturas: ${_num.format(p.thumbs_done)} de ${_num.format(p.thumbs_total)} (${pct(p.thumbs_done, p.thumbs_total)}%) · ${remaining(p.phase_seconds, p.thumbs_done, p.thumbs_total)}`;
     case "done":
@@ -111,7 +123,7 @@ export function Settings() {
           </ul>
           <p className="muted">Chave do B2 e regra de CORS (sem ela, os envios falham com "não devolveu o ETag"): docs/ops/b2-setup.md.</p>
           <button type="button" className="btn" disabled={busy || running || !s.bucket} onClick={() => void index()}>{running ? "Indexando…" : "Indexar agora"}</button>
-          <p role="status">{progressText(progress.data)}</p>
+          <div role="status">{progressLines(progress.data).map((l) => <p key={l}>{l}</p>)}</div>
           {auto.data && (
             <>
               <div className="field-row">

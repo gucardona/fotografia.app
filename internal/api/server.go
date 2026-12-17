@@ -39,6 +39,8 @@ type Server struct {
 	prog     progress        // where the index run stands, for GET /api/index
 	ctx      context.Context // lives as long as the server; Close cancels it
 	cancel   context.CancelFunc
+	// thumbWait overrides _thumbWait, for tests.
+	thumbWait time.Duration
 }
 
 // New returns a Server ready to route requests.
