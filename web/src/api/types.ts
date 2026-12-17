@@ -32,12 +32,17 @@ export interface AssetItem {
   width: number | null;
   height: number | null;
   favorite: boolean;
+  /** Lightroom stars, 0 to 5; null when unknown. */
+  rating: number | null;
+  /** Lightroom color label as written (Vermelho, Red...); null when none. */
+  label: string | null;
 }
 
-/** GET /assets/facets: the cameras and lenses of the library with how many photos carry each, for the filters of Fotos. */
+/** GET /assets/facets: the cameras, lenses and color labels of the library with how many photos carry each, for the filters of Fotos. */
 export interface Facets {
   cameras: { value: string; count: number }[];
   lenses: { value: string; count: number }[];
+  labels: { value: string; count: number }[];
 }
 
 /** One page of a list of assets; `next_cursor` is null on the last one. */

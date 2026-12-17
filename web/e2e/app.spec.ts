@@ -133,6 +133,16 @@ test("Fotos shows every photo by day, filters by type and favorites, and opens o
   await expect(page).toHaveURL(/\/fotos$/);
   await close();
 
+  await expect(page.getByRole("button", { name: "Abrir rio-01.jpg, 3 estrelas" }).getByText("★3")).toBeVisible(); // seeded with 3 stars
+  f = await filter();
+  await f.getByLabel("Estrelas").selectOption("3");
+  await expect(page).toHaveURL(/rating_min=3/);
+  await expect(page.getByRole("button", { name: "Abrir rio-01.jpg" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Abrir rio-02.jpg" })).toHaveCount(0);
+  await f.getByRole("button", { name: "Limpar filtros" }).click();
+  await expect(page).toHaveURL(/\/fotos$/);
+  await close();
+
   await page.getByRole("button", { name: "Abrir rio-02.jpg" }).click();
   const viewer = page.getByRole("dialog", { name: "rio-02.jpg" });
   await viewer.getByRole("button", { name: "Favorita" }).click();

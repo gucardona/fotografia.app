@@ -40,16 +40,18 @@ type assetItem struct {
 	Width    *int    `json:"width"`
 	Height   *int    `json:"height"`
 	Favorite bool    `json:"favorite"`
+	Rating   *int    `json:"rating"` // Lightroom stars, 0 to 5; null when unknown
+	Label    *string `json:"label"`  // Lightroom color label as written, e.g. Vermelho; null when none
 }
 
 // _itemCols are the columns scanItem reads.
-const _itemCols = `a.id, a.key, a.kind, a.taken_at, a.day, a.width, a.height, a.favorite`
+const _itemCols = `a.id, a.key, a.kind, a.taken_at, a.day, a.width, a.height, a.favorite, a.rating, a.label`
 
 // scanItem reads one row of _itemCols.
 func scanItem(row interface{ Scan(...any) error }) (assetItem, error) {
 	var it assetItem
 	var key string
-	err := row.Scan(&it.ID, &key, &it.Kind, &it.TakenAt, &it.Day, &it.Width, &it.Height, &it.Favorite)
+	err := row.Scan(&it.ID, &key, &it.Kind, &it.TakenAt, &it.Day, &it.Width, &it.Height, &it.Favorite, &it.Rating, &it.Label)
 	it.Name = path.Base(key)
 	return it, err
 }
@@ -148,7 +150,7 @@ func (s *Server) detailOf(r *http.Request, id int64) (assetDetail, error) {
 	var exif sql.NullString
 	err := s.DB.QueryRowContext(r.Context(), `SELECT `+_itemCols+`, a.folder_id, f.path, a.mime, a.size, a.exif_json
 		FROM assets a JOIN folders f ON f.id = a.folder_id WHERE a.id = ? AND `+_visible, id).
-		Scan(&d.ID, &key, &d.Kind, &d.TakenAt, &d.Day, &d.Width, &d.Height, &d.Favorite, &d.FolderID, &d.FolderPath, &d.Mime, &d.Size, &exif)
+		Scan(&d.ID, &key, &d.Kind, &d.TakenAt, &d.Day, &d.Width, &d.Height, &d.Favorite, &d.Rating, &d.Label, &d.FolderID, &d.FolderPath, &d.Mime, &d.Size, &exif)
 	if err != nil {
 		return d, err
 	}

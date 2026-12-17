@@ -56,6 +56,29 @@ describe("Folder", () => {
     expect(within(viewer).getByRole("link", { name: "Baixar original" }).getAttribute("href")).toBe("/api/assets/1/download");
   });
 
+  it("shows the stars and the color of a photo in the viewer, and a star badge on its tile", async () => {
+    galleryApi([item(1, "rio.jpg", "2026-09-06T11:00:00", { rating: 3, label: "Vermelho" }), item(2, "a.jpg", "2026-09-06T10:00:00", { rating: 0 })]);
+    renderFolder();
+    const tile = await screen.findByRole("button", { name: "Abrir rio.jpg, 3 estrelas" });
+    expect(within(tile).getByText("★3")).toBeTruthy();
+    expect(within(screen.getByRole("button", { name: "Abrir a.jpg" })).queryByText(/★/)).toBeNull();
+    tile.click();
+    const viewer = await screen.findByRole("dialog", { name: "rio.jpg" });
+    expect((await within(viewer).findByLabelText("3 de 5 estrelas")).textContent).toBe("★★★☆☆");
+    expect(within(viewer).getByText("Vermelho")).toBeTruthy();
+    expect(within(viewer).getByText("Vermelho").querySelector(".label-dot")?.getAttribute("style")).toContain("background");
+  });
+
+  it("shows no Avaliação or Cor when the photo has neither", async () => {
+    galleryApi();
+    renderFolder();
+    (await screen.findByRole("button", { name: "Abrir rio.jpg" })).click();
+    const viewer = await screen.findByRole("dialog", { name: "rio.jpg" });
+    await within(viewer).findByText("ISO 400");
+    expect(within(viewer).queryByText("Avaliação")).toBeNull();
+    expect(within(viewer).queryByText("Cor")).toBeNull();
+  });
+
   it("moves between photos with the buttons and the arrow keys, and stops at the ends", async () => {
     galleryApi();
     renderFolder();

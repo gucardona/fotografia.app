@@ -9,7 +9,7 @@ import { useMediaQuery } from "../hooks/useMediaQuery";
 import { useViewerParam } from "../hooks/useViewerParam";
 import { Sheet } from "../ui/Sheet";
 
-const _keys = ["from", "to", "camera", "lens", "kind", "favorite"] as const;
+const _keys = ["from", "to", "camera", "lens", "rating_min", "label", "kind", "favorite"] as const;
 
 /** Every photo in one timeline, newest day first, with filters that live in the URL (reload and share keep them). */
 export function Fotos() {
@@ -22,6 +22,7 @@ export function Fotos() {
   const q = useAllAssets(filters);
   const value: FilterValues = {
     from: params.get("from") ?? "", to: params.get("to") ?? "", camera: params.get("camera") ?? "", lens: params.get("lens") ?? "",
+    rating_min: params.get("rating_min") ?? "", label: params.get("label") ?? "",
     kind: params.get("kind") === "photo" || params.get("kind") === "video" ? (params.get("kind") as "photo" | "video") : "", favorite: params.get("favorite") === "1",
   };
   const set = (patch: Partial<FilterValues>) =>

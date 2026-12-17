@@ -6,7 +6,7 @@ import { mockFetch, renderApp } from "../test/fixtures";
 import { Fotos } from "./Fotos";
 
 const photos = [item(5, "novo.jpg", "2026-12-01T09:00:00"), item(1, "rio.jpg", "2026-09-06T11:00:00"), item(9, "sem-data.jpg", null)];
-const facets = { cameras: [{ value: "SONY ILCE-7M4", count: 3 }, { value: "Canon EOS R6", count: 1 }], lenses: [{ value: "FE 35mm F1.8", count: 3 }] };
+const facets = { cameras: [{ value: "SONY ILCE-7M4", count: 3 }, { value: "Canon EOS R6", count: 1 }], lenses: [{ value: "FE 35mm F1.8", count: 3 }], labels: [{ value: "Vermelho", count: 2 }] };
 
 function Where() {
   const l = useLocation();
@@ -61,6 +61,20 @@ describe("Fotos", () => {
     screen.getByRole("switch", { name: "Só favoritas" }).click();
     await waitFor(() => expect(screen.getByLabelText("local").textContent).toBe("/fotos?from=2026-09-01&kind=photo&favorite=1"));
     await waitFor(() => expect(seen).toContain("/api/assets?from=2026-09-01&kind=photo&favorite=1&cursor="));
+  });
+
+  it("offers Estrelas and Cor, and writes them to the URL and the request", async () => {
+    const seen = api();
+    renderFotos();
+    await screen.findByRole("button", { name: "Abrir rio.jpg" });
+    const stars = screen.getByLabelText("Estrelas") as HTMLSelectElement;
+    expect([...stars.options].map((o) => o.textContent)).toEqual(["Todas", "1 ou mais", "2 ou mais", "3 ou mais", "4 ou mais", "5"]);
+    const color = (await screen.findByLabelText("Cor")) as HTMLSelectElement;
+    await waitFor(() => expect([...color.options].map((o) => o.textContent)).toEqual(["Todas", "Vermelho (2)"]));
+    fireEvent.change(stars, { target: { value: "3" } });
+    fireEvent.change(color, { target: { value: "Vermelho" } });
+    await waitFor(() => expect(screen.getByLabelText("local").textContent).toBe("/fotos?rating_min=3&label=Vermelho"));
+    await waitFor(() => expect(seen).toContain("/api/assets?rating_min=3&label=Vermelho&cursor="));
   });
 
   it("reads the filters from the URL, so a reload or a shared link keeps them", async () => {
