@@ -86,7 +86,9 @@ func Index(ctx context.Context, store storage.Store, db *sql.DB, onRead func(Rea
 	for _, o := range objs {
 		cur, known := byKey[o.Key]
 		sk, wasSkipped := skipped[o.Key]
-		if !(known && cur.etag == o.ETag && cur.size == o.Size) && !(wasSkipped && sk.etag == o.ETag && sk.size == o.Size) {
+		indexed := known && cur.etag == o.ETag && cur.size == o.Size
+		duplicate := wasSkipped && sk.etag == o.ETag && sk.size == o.Size
+		if !indexed && !duplicate {
 			rd.Total++
 			rd.TotalBytes += o.Size
 		}
