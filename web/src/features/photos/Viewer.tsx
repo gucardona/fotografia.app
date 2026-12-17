@@ -9,9 +9,13 @@ import { dayLabel, prettyFolder } from "../../lib/format";
 import { ListGroup, ListRow } from "../../ui/ListGroup";
 import { Sheet } from "../../ui/Sheet";
 import { ConfirmButton } from "../../ui/ConfirmButton";
+import { Segmented } from "../../ui/Segmented";
 import { ToastView, useToast } from "../../ui/Toast";
 import { ShareButton } from "./ShareSheet";
 import { Thumb } from "./PhotoGrid";
+
+/** Which member of an edited/RAW pair the viewer shows ("compare" shows both). */
+export type Mode = "edit" | "raw" | "compare";
 
 /**
  * A photo at full size in a modal dialog (focus trap, Esc, and focus back to the thumbnail it came from, all native):
@@ -31,6 +35,7 @@ export function Viewer({ assets, loaded, id, onSelect, onClose, onMore }: {
   const stage = useRef<HTMLDivElement>(null);
   const closed = useRef(false); // Chromium can report the close of a dialog that holds another dialog twice; going Back twice would leave the folder
   const [albumsOpen, setAlbumsOpen] = useState(false);
+  const [mode, setMode] = useState<Mode>("edit");
   const i = assets.findIndex((a) => a.id === id);
   const item = assets[i];
   const prev = assets[i - 1];
@@ -41,6 +46,12 @@ export function Viewer({ assets, loaded, id, onSelect, onClose, onMore }: {
   const missing = isError || (loaded && i === -1);
   const photo = !missing && (item?.kind ?? d?.kind) !== "video";
   const fs = useFullscreen(stage, photo && !albumsOpen);
+  const rawId = item?.raw_id ?? d?.raw_id ?? null;
+  const shownId = mode === "raw" && rawId ? rawId : id;
+  const { data: shown } = useAsset(shownId);
+  const known = !!(item ?? d);
+  // the mode carries over to the next photo only when it has a RAW too
+  useEffect(() => { if (known && !rawId && mode !== "edit") setMode("edit"); }, [known, rawId, mode]);
 
   useEffect(() => {
     const dlg = ref.current;
@@ -64,7 +75,8 @@ export function Viewer({ assets, loaded, id, onSelect, onClose, onMore }: {
   // the photo goes to the trash; the viewer moves on to the neighbour (or closes) and the toast can bring it back
   const trashed = (gone: number) => {
     const to = next ?? prev;
-    if (to) onSelect(to.id);
+    if (gone !== id) setMode("edit"); // the RAW went: the edit stays on screen
+    else if (to) onSelect(to.id);
     else ref.current?.close();
     toast("Foto excluída", { action: { label: "Desfazer", run: () => void api.post(`/assets/${gone}/restore`).then(() => qc.invalidateQueries(), (e) => toast(errorMessage(e))) } });
     void qc.invalidateQueries();
@@ -77,13 +89,14 @@ export function Viewer({ assets, loaded, id, onSelect, onClose, onMore }: {
         <button type="button" className="icon-btn viewer-close" aria-label="Fechar" onClick={() => ref.current?.close()}>✕</button>
         {photo && <button type="button" className="icon-btn viewer-full" aria-label={fs.on ? "Sair da tela cheia" : "Tela cheia"} aria-pressed={fs.on} onClick={fs.toggle}>⛶</button>}
         {i >= 0 && <button type="button" className="icon-btn viewer-nav prev" aria-label="Foto anterior" disabled={!prev} onClick={() => prev && onSelect(prev.id)}>‹</button>}
-        {missing ? <p className="viewer-error" role="alert">Esta foto não está mais disponível.</p> : <Thumb asset={{ id, name: item?.name ?? d?.name ?? "" }} size="large" />}
+        {!missing && rawId && <div className="viewer-mode"><Segmented label="Versão" value={mode} onChange={setMode} options={[{ value: "edit", label: "Editada" }, { value: "raw", label: "RAW" }, { value: "compare", label: "Comparar" }]} /></div>}
+        {missing ? <p className="viewer-error" role="alert">Esta foto não está mais disponível.</p> : <Thumb asset={{ id: shownId, name: (shownId === id ? item?.name ?? d?.name : shown?.name) ?? "" }} size="large" />}
         {i >= 0 && <button type="button" className="icon-btn viewer-nav next" aria-label="Próxima foto" disabled={!next} onClick={() => next && onSelect(next.id)}>›</button>}
       </div>
       <div className="viewer-panel">
-        {!missing && (d ? <Panel d={d} onAlbums={() => setAlbumsOpen(true)} onTrashed={trashed} /> : <div className="skeleton" />)}
+        {!missing && (shown ? <Panel d={shown} onAlbums={() => setAlbumsOpen(true)} onTrashed={trashed} /> : <div className="skeleton" />)}
       </div>
-      <AlbumSheet open={albumsOpen} onClose={() => setAlbumsOpen(false)} assetId={id} />
+      <AlbumSheet open={albumsOpen} onClose={() => setAlbumsOpen(false)} assetId={shownId} />
       <ToastView />
     </dialog>
   );

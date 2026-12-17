@@ -36,6 +36,10 @@ export interface AssetItem {
   rating: number | null;
   /** Lightroom color label as written (Vermelho, Red...); null when none. */
   label: string | null;
+  /** The RAW this photo was exported from; null when none. */
+  raw_id: number | null;
+  /** A RAW that has an edited export. */
+  edited: boolean;
 }
 
 /** GET /assets/facets: the cameras, lenses and color labels of the library with how many photos carry each, for the filters of Fotos. */

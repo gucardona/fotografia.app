@@ -61,6 +61,29 @@ test("a photo taller than the window fits in the viewer", async ({ page }) => {
   expect((await photo.boundingBox())?.height).toBeLessThanOrEqual(300);
 });
 
+test("an edited photo shows once with RAW, switches to its RAW, and the RAW is marked in 1-Originals", async ({ page }) => {
+  await signIn(page);
+  await page.getByRole("link", { name: /Serra Catarinense/ }).click();
+  const tile = page.getByRole("button", { name: /^Abrir rio-03/ });
+  await expect(tile).toHaveCount(1);
+  await expect(tile.getByText("RAW")).toBeVisible();
+  await tile.click();
+  const viewer = page.getByRole("dialog", { name: "rio-03.jpg" });
+  const mode = viewer.getByRole("group", { name: "Versão" });
+  await expect(mode.getByRole("button", { name: "Editada", pressed: true })).toBeVisible();
+  await mode.getByRole("button", { name: "RAW" }).click();
+  await expect(viewer.getByRole("img", { name: "rio-03.ARW" })).toHaveAttribute("src", "/api/assets/4/thumb/large");
+  await expect(viewer.getByRole("link", { name: "Baixar original" })).toHaveAttribute("href", "/api/assets/4/download");
+  await viewer.getByRole("button", { name: "Próxima foto" }).click();
+  await expect(page.getByRole("dialog", { name: "rio-01.jpg" }).getByRole("group", { name: "Versão" })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(page).not.toHaveURL(/foto=/); // closing goes Back: let it land before the next page
+
+  await page.goto("/pasta/4");
+  const raw = page.getByRole("button", { name: "Abrir rio-03.ARW, editada" });
+  await expect(raw.getByText("Editada")).toBeVisible();
+});
+
 test("puts a photo in full screen and back", async ({ page }) => {
   await signIn(page);
   await page.getByRole("link", { name: /Serra Catarinense/ }).click();
