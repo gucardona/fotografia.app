@@ -61,6 +61,21 @@ test("a photo taller than the window fits in the viewer", async ({ page }) => {
   expect((await photo.boundingBox())?.height).toBeLessThanOrEqual(300);
 });
 
+test("the page behind the viewer does not scroll, so it shows no scrollbar", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 300 }); // the folder page is taller than this
+  await signIn(page);
+  await page.getByRole("link", { name: /Serra Catarinense/ }).click();
+  const scrolls = () => page.evaluate(() => getComputedStyle(document.documentElement).overflowY !== "hidden" && document.documentElement.scrollHeight > innerHeight);
+  expect(await scrolls()).toBe(true);
+  await page.getByRole("button", { name: "Abrir rio-02.jpg" }).click();
+  const viewer = page.getByRole("dialog", { name: "rio-02.jpg" });
+  await expect(viewer).toBeVisible();
+  expect(await scrolls()).toBe(false);
+  await viewer.getByRole("button", { name: "Fechar" }).click();
+  await expect(viewer).toBeHidden();
+  expect(await scrolls()).toBe(true);
+});
+
 test("puts a photo in full screen and back", async ({ page }) => {
   await signIn(page);
   await page.getByRole("link", { name: /Serra Catarinense/ }).click();
