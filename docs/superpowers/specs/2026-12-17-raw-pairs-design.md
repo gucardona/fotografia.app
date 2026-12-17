@@ -1,6 +1,6 @@
 # Edited/RAW pairs and before/after compare: design
 
-Issue: to be opened with the plan. Date: 2026-12-17.
+Issue: #64. Date: 2026-12-17.
 
 ## Why
 
