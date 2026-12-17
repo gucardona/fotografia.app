@@ -218,7 +218,7 @@ func (s *Server) shareTitle(ctx context.Context, sh share.Share) (string, error)
 // shareAssets lists what the link covers, with how each file can be downloaded.
 // shortcut: the whole list in one answer, fine for thousands of photos; page it when a link covers tens of thousands.
 func (s *Server) shareAssets(ctx context.Context, sh share.Share) ([]visitorAsset, error) {
-	rows, err := s.DB.QueryContext(ctx, sharedQuery(sh, `a.id, a.key, a.kind, a.width, a.height, a.taken_at, `+_hasPreview, ``), sh.TargetID)
+	rows, err := s.DB.QueryContext(ctx, sharedQuery(sh, `a.id, a.key, a.kind, a.width, a.height, COALESCE(a.day, substr(a.taken_at, 1, 10)), `+_hasPreview, ``), sh.TargetID)
 	if err != nil {
 		return nil, err
 	}
@@ -232,10 +232,6 @@ func (s *Server) shareAssets(ctx context.Context, sh share.Share) ([]visitorAsse
 			return nil, err
 		}
 		a.Name, a.Download = path.Base(key), deliveryOf(sh, key, a.Kind, preview).ok
-		if a.TakenAt != nil && len(*a.TakenAt) >= 10 {
-			day := (*a.TakenAt)[:10]
-			a.TakenAt = &day
-		}
 		out = append(out, a)
 	}
 	return out, rows.Err()

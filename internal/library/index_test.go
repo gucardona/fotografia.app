@@ -333,3 +333,67 @@ func TestIndexReportsReadingOnlyForWhatItReads(t *testing.T) {
 		t.Errorf("third run calls = %+v, want one empty report (the duplicate is remembered)", got)
 	}
 }
+
+func TestIndexWritesTheDayFromTheKeyAndMovesItWithTheAsset(t *testing.T) {
+	fake, st, d := setup(t)
+	fake.Put(_day+"a.jpg", []byte("a"))
+	fake.Put("2026/2026-12_Evento/b.jpg", []byte("b"))
+	fake.Put("2026/2026-09_Serra/2026-09-xx_Rio/c.jpg", []byte("c"))
+	run(t, st, d)
+	for key, want := range map[string]string{_day + "a.jpg": "2026-09-06", "2026/2026-12_Evento/b.jpg": "", "2026/2026-09_Serra/2026-09-xx_Rio/c.jpg": ""} {
+		if got := one(t, d, `SELECT COALESCE(day, '') FROM assets WHERE key = ?`, key); got != want {
+			t.Errorf("day of %s = %q, want %q", key, got, want)
+		}
+	}
+	// the same content under another day folder: the row moves and its day follows, unless the camera dated it
+	fake.Delete(_day + "a.jpg")
+	fake.Put("2026/2026-09_Serra/2026-09-07_Rio/a.jpg", []byte("a"))
+	run(t, st, d)
+	if got := one(t, d, `SELECT day FROM assets WHERE key = '2026/2026-09_Serra/2026-09-07_Rio/a.jpg'`); got != "2026-09-07" {
+		t.Errorf("day after the move = %q", got)
+	}
+	if _, err := d.Exec(`UPDATE assets SET taken_at = '2025-01-02T03:04:05' WHERE key LIKE '%2026-09-07_Rio/a.jpg'`); err != nil {
+		t.Fatal(err)
+	}
+	fake.Delete("2026/2026-09_Serra/2026-09-07_Rio/a.jpg")
+	fake.Put("2026/2026-09_Serra/2026-09-08_Rio/a.jpg", []byte("a"))
+	run(t, st, d)
+	if got := one(t, d, `SELECT day FROM assets WHERE key LIKE '%2026-09-08_Rio/a.jpg'`); got != "2025-01-02" {
+		t.Errorf("day of a dated asset after the move = %q, want the camera's", got)
+	}
+}
+
+func TestAddUploadedWritesTheDay(t *testing.T) {
+	_, _, d := setup(t)
+	id, err := library.AddUploaded(context.Background(), d, _day+"u.jpg", 1, "h")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := one(t, d, `SELECT day FROM assets WHERE id = ?`, id); got != "2026-09-06" {
+		t.Errorf("day = %q", got)
+	}
+}
+
+func TestBackfillDaysFillsWhatIsEmptyOnceAndLeavesTheRest(t *testing.T) {
+	_, _, d := setup(t)
+	exec := func(q string, a ...any) {
+		t.Helper()
+		if _, err := d.Exec(q, a...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`INSERT INTO folders (id, name, path) VALUES (1, 'x', '')`)
+	for i, r := range [][2]any{{_day + "a.jpg", nil}, {_day + "b.jpg", "2025-01-02T03:04:05"}, {"2026/2026-12_Evento/c.jpg", nil}} {
+		exec(`INSERT INTO assets (folder_id, key, kind, sha256, size, etag, taken_at) VALUES (1, ?, 'photo', ?, 1, 'e', ?)`, r[0], fmt.Sprint("h", i), r[1])
+	}
+	exec(`INSERT INTO assets (folder_id, key, kind, sha256, size, etag, day) VALUES (1, '2026/2026-12_Evento/d.jpg', 'photo', 'hd', 1, 'e', '2000-01-01')`)
+	for range 2 { // the second run changes nothing
+		if err := library.BackfillDays(context.Background(), d); err != nil {
+			t.Fatal(err)
+		}
+		got := one(t, d, `SELECT group_concat(COALESCE(day, '-'), ',') FROM (SELECT day FROM assets ORDER BY id)`)
+		if got != "2026-09-06,2025-01-02,-,2000-01-01" {
+			t.Fatalf("days = %s", got)
+		}
+	}
+}

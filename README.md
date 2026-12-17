@@ -8,7 +8,7 @@ The design is in [docs/superpowers/specs/2026-12-14-fotografia-design.md](docs/s
 
 ## Status
 
-Walking skeleton: sign in as the one admin, an empty Galeria with the four destinations (Galeria, Álbuns, Links, Lixeira), Ajustes through the avatar, and `GET /healthz`. Uploads, albums, links and the trash come in later tasks.
+Walking skeleton: sign in as the one admin, an empty Galeria with the five destinations (Galeria, Fotos, Álbuns, Links, Lixeira), Ajustes through the avatar, and `GET /healthz`. Uploads, albums, links and the trash come in later tasks. Fotos is every photo in one timeline by day, with filters (dates, camera, lens, type, favorites) kept in the URL.
 
 ## Stack
 

@@ -27,9 +27,17 @@ export interface AssetItem {
   name: string;
   kind: "photo" | "video";
   taken_at: string | null;
+  /** YYYY-MM-DD: the camera's day, else the day of the folder, else null ("Sem data"). The grids group by it. */
+  day: string | null;
   width: number | null;
   height: number | null;
   favorite: boolean;
+}
+
+/** GET /assets/facets: the cameras and lenses of the library with how many photos carry each, for the filters of Fotos. */
+export interface Facets {
+  cameras: { value: string; count: number }[];
+  lenses: { value: string; count: number }[];
 }
 
 /** One page of a list of assets; `next_cursor` is null on the last one. */
