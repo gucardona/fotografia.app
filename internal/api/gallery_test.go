@@ -261,3 +261,48 @@ func TestDownloadWithoutStorageIs503(t *testing.T) {
 		t.Errorf("status %d, want 503", got)
 	}
 }
+
+func TestAPairListsAsItsEditWithTheRAWsMarksAndTheRAWOnlyInOriginals(t *testing.T) {
+	app, c := libApp(t, nil)
+	seedPair(t, app)
+	ev := folderItems(t, c, 2)
+	if _, ok := ev[10]; ok {
+		t.Error("the event lists the paired RAW 10")
+	}
+	if e, ok := ev[11]; !ok || e.RawID == nil || *e.RawID != 10 || e.Edited || e.Rating == nil || *e.Rating != 5 || e.Label == nil || *e.Label != "Vermelho" {
+		t.Errorf("edit = %+v, want raw_id 10 with the RAW's 5 stars and Vermelho", e)
+	}
+	orig := folderItems(t, c, 6)
+	if r := orig[10]; len(orig) != 1 || !r.Edited || r.RawID != nil {
+		t.Errorf("1-Originals = %+v, want only the RAW, edited", orig)
+	}
+	var edit, raw pairItem
+	c.Do("GET", "/api/assets/11", nil, 200, &edit)
+	if edit.RawID == nil || *edit.RawID != 10 || edit.Edited || edit.Rating == nil || *edit.Rating != 5 {
+		t.Errorf("edit detail = %+v", edit)
+	}
+	c.Do("GET", "/api/assets/10", nil, 200, &raw)
+	if !raw.Edited || raw.RawID != nil {
+		t.Errorf("RAW detail = %+v", raw)
+	}
+}
+
+func TestFavoriteOnEitherMemberOfAPairSetsBoth(t *testing.T) {
+	app, c := libApp(t, nil)
+	seedPair(t, app)
+	favs := func() int {
+		return apitest.CountRows(t, app, `SELECT COUNT(*) FROM assets WHERE id IN (10, 11) AND favorite = 1`)
+	}
+	if _, err := app.Server().DB.Exec(`UPDATE assets SET favorite = 1 WHERE id IN (10, 11)`); err != nil {
+		t.Fatal(err)
+	}
+	var d pairItem
+	c.Do("PATCH", "/api/assets/11", map[string]any{"favorite": false}, 200, &d)
+	if d.Favorite || favs() != 0 {
+		t.Errorf("unfavorite the edit: answer %+v, %d favorites left, want none", d, favs())
+	}
+	c.Do("PATCH", "/api/assets/10", map[string]any{"favorite": true}, 200, &d)
+	if !d.Favorite || favs() != 2 {
+		t.Errorf("favorite the RAW: answer %+v, %d favorites, want 2", d, favs())
+	}
+}

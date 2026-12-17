@@ -2,6 +2,7 @@ package api
 
 import (
 	"errors"
+	"log/slog"
 	"math"
 	"net/http"
 	"strconv"
@@ -10,6 +11,7 @@ import (
 
 	"fotografia/internal/api/httpx"
 	"fotografia/internal/jobs"
+	"fotografia/internal/library"
 )
 
 // trashRoutes registers the trash and folder-move routes; each goes through admin.
@@ -39,6 +41,7 @@ func (s *Server) trashAsset(w http.ResponseWriter, r *http.Request) error {
 			return err // not there at all: a 404
 		}
 	}
+	s.linkPairs(r)
 	w.WriteHeader(http.StatusNoContent)
 	return nil
 }
@@ -58,8 +61,17 @@ func (s *Server) restoreAsset(w http.ResponseWriter, r *http.Request) error {
 	if n, _ := res.RowsAffected(); n == 0 {
 		return httpx.ErrNotFound
 	}
+	s.linkPairs(r)
 	w.WriteHeader(http.StatusNoContent)
 	return nil
+}
+
+// linkPairs relinks the RAW pairs after a delete or restore, so a trashed edit brings its RAW back at once. A failure
+// only logs: the delete stands and the next index run relinks.
+func (s *Server) linkPairs(r *http.Request) {
+	if err := library.LinkPairs(r.Context(), s.DB); err != nil {
+		slog.ErrorContext(r.Context(), "link the RAW pairs", "err", err)
+	}
 }
 
 // trashItem is a trashed asset with the days left before the daily job removes it.
@@ -94,7 +106,7 @@ func (s *Server) trash(w http.ResponseWriter, r *http.Request) error {
 	for rows.Next() {
 		var it trashItem
 		var key, deleted string
-		if err := rows.Scan(&it.ID, &key, &it.Kind, &it.TakenAt, &it.Day, &it.Width, &it.Height, &it.Favorite, &it.Rating, &it.Label, &deleted); err != nil {
+		if err := rows.Scan(&it.ID, &key, &it.Kind, &it.TakenAt, &it.Day, &it.Width, &it.Height, &it.Favorite, &it.Rating, &it.Label, &it.RawID, &it.Edited, &deleted); err != nil {
 			return err
 		}
 		it.Name = key[strings.LastIndex(key, "/")+1:]

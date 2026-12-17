@@ -42,16 +42,29 @@ type assetItem struct {
 	Favorite bool    `json:"favorite"`
 	Rating   *int    `json:"rating"` // Lightroom stars, 0 to 5; null when unknown
 	Label    *string `json:"label"`  // Lightroom color label as written, e.g. Vermelho; null when none
+	RawID    *int64  `json:"raw_id"` // the RAW whose edit this is; null when none
+	Edited   bool    `json:"edited"` // a RAW that has an edit
 }
 
+// The marks of a pair, over assets a: favorite if either member is, the stars and color label of the asset, else of its RAW.
+const (
+	_favorite = `(a.favorite = 1 OR EXISTS (SELECT 1 FROM assets r WHERE r.edit_id = a.id AND r.favorite = 1))`
+	_rating   = `COALESCE(a.rating, (SELECT r.rating FROM assets r WHERE r.edit_id = a.id))`
+	_label    = `COALESCE(a.label, (SELECT r.label FROM assets r WHERE r.edit_id = a.id))`
+)
+
+// _pairHidden leaves out a RAW whose edit is in the subtree sub, so a folder shows one tile per pair.
+const _pairHidden = "a.edit_id IS NULL OR a.edit_id NOT IN (SELECT id FROM assets WHERE folder_id IN sub)"
+
 // _itemCols are the columns scanItem reads.
-const _itemCols = `a.id, a.key, a.kind, a.taken_at, a.day, a.width, a.height, a.favorite, a.rating, a.label`
+const _itemCols = `a.id, a.key, a.kind, a.taken_at, a.day, a.width, a.height, ` + _favorite + `, ` + _rating + `, ` + _label +
+	`, (SELECT r.id FROM assets r WHERE r.edit_id = a.id), a.edit_id IS NOT NULL`
 
 // scanItem reads one row of _itemCols.
 func scanItem(row interface{ Scan(...any) error }) (assetItem, error) {
 	var it assetItem
 	var key string
-	err := row.Scan(&it.ID, &key, &it.Kind, &it.TakenAt, &it.Day, &it.Width, &it.Height, &it.Favorite, &it.Rating, &it.Label)
+	err := row.Scan(&it.ID, &key, &it.Kind, &it.TakenAt, &it.Day, &it.Width, &it.Height, &it.Favorite, &it.Rating, &it.Label, &it.RawID, &it.Edited)
 	it.Name = path.Base(key)
 	return it, err
 }
@@ -99,7 +112,7 @@ func (s *Server) folderAssets(w http.ResponseWriter, r *http.Request) error {
 		}
 		afterKey = c[:i]
 	}
-	rows, err := s.DB.QueryContext(r.Context(), _subtree+` SELECT `+_itemCols+` FROM assets a WHERE a.folder_id IN sub AND `+_visible+
+	rows, err := s.DB.QueryContext(r.Context(), _subtree+` SELECT `+_itemCols+` FROM assets a WHERE a.folder_id IN sub AND `+_visible+` AND (`+_pairHidden+`)`+
 		` AND (`+_orderKey+`, a.id) > (?, ?) ORDER BY `+_orderKey+`, a.id LIMIT ?`, id, afterKey, afterID, _pageSize+1)
 	if err != nil {
 		return err
@@ -150,7 +163,7 @@ func (s *Server) detailOf(r *http.Request, id int64) (assetDetail, error) {
 	var exif sql.NullString
 	err := s.DB.QueryRowContext(r.Context(), `SELECT `+_itemCols+`, a.folder_id, f.path, a.mime, a.size, a.exif_json
 		FROM assets a JOIN folders f ON f.id = a.folder_id WHERE a.id = ? AND `+_visible, id).
-		Scan(&d.ID, &key, &d.Kind, &d.TakenAt, &d.Day, &d.Width, &d.Height, &d.Favorite, &d.Rating, &d.Label, &d.FolderID, &d.FolderPath, &d.Mime, &d.Size, &exif)
+		Scan(&d.ID, &key, &d.Kind, &d.TakenAt, &d.Day, &d.Width, &d.Height, &d.Favorite, &d.Rating, &d.Label, &d.RawID, &d.Edited, &d.FolderID, &d.FolderPath, &d.Mime, &d.Size, &exif)
 	if err != nil {
 		return d, err
 	}
@@ -182,7 +195,7 @@ func (s *Server) asset(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// setFavorite sets or clears the favorite mark and answers the asset.
+// setFavorite sets or clears the favorite mark, on both members of a pair, and answers the asset.
 func (s *Server) setFavorite(w http.ResponseWriter, r *http.Request) error {
 	id, err := httpx.PathID(r, "id")
 	if err != nil {
@@ -197,7 +210,8 @@ func (s *Server) setFavorite(w http.ResponseWriter, r *http.Request) error {
 	if in.Favorite == nil {
 		return httpx.ErrBadRequest("Informe se a foto é favorita")
 	}
-	res, err := s.DB.ExecContext(r.Context(), `UPDATE assets SET favorite = ? WHERE id = ? AND kind IN ('photo','video') AND deleted_at IS NULL AND hidden = 0`, *in.Favorite, id)
+	res, err := s.DB.ExecContext(r.Context(), `UPDATE assets SET favorite = ? WHERE (id = ? OR edit_id = ? OR id = (SELECT edit_id FROM assets WHERE id = ?))
+		AND kind IN ('photo','video') AND deleted_at IS NULL AND hidden = 0`, *in.Favorite, id, id, id)
 	if err != nil {
 		return err
 	}

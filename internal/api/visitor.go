@@ -142,7 +142,7 @@ func (s *Server) shareUnlock(w http.ResponseWriter, r *http.Request) error {
 func sharedQuery(sh share.Share, cols, extra string) string {
 	switch sh.TargetType {
 	case "folder":
-		return _subtree + ` SELECT ` + cols + ` FROM assets a WHERE a.folder_id IN sub AND ` + _visible + ` ` + extra + ` ORDER BY ` + _orderKey + `, a.id`
+		return _subtree + ` SELECT ` + cols + ` FROM assets a WHERE a.folder_id IN sub AND ` + _visible + ` AND (` + _pairHidden + `) ` + extra + ` ORDER BY ` + _orderKey + `, a.id`
 	case "album":
 		return `SELECT ` + cols + ` FROM album_assets aa JOIN assets a ON a.id = aa.asset_id WHERE aa.album_id = ? AND ` + _visible + ` ` + extra + ` ORDER BY aa.position`
 	}

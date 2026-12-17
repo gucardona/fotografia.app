@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -865,5 +866,17 @@ func TestTheLockKeepsAnIPv6PrefixTogether(t *testing.T) {
 	other := e.visit("POST", "/api/s/"+mustShare(t, e, folderShare(3, map[string]any{"password": vPassword}))+"/unlock", map[string]string{"password": "x"}, map[string]string{"X-Forwarded-For": "2001:db8:1:3::1"})
 	if other.status != 401 {
 		t.Errorf("a different /64: %d, want 401", other.status)
+	}
+}
+
+func TestAFolderLinkListsAPairAsItsEditAndOriginalsAsTheRAW(t *testing.T) {
+	e := newVEnv(t, nil, io.Discard)
+	seedPair(t, e.app)
+	ev := ids(e.meta(t, mustShare(t, e, folderShare(2, nil))).Assets)
+	if !slices.Contains(ev, 11) || slices.Contains(ev, 10) {
+		t.Errorf("event link = %v, want the edit 11 and not the RAW 10", ev)
+	}
+	if orig := ids(e.meta(t, mustShare(t, e, folderShare(6, nil))).Assets); !eq(orig, []int64{10}) {
+		t.Errorf("1-Originals link = %v, want the RAW 10", orig)
 	}
 }
