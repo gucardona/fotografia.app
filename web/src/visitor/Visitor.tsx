@@ -171,7 +171,8 @@ function Viewer({ token, assets, mode, id, onSelect, onClose }: { token: string;
   if (!a) return null;
   return (
     <dialog ref={ref} className={fs.immersive ? "viewer bare immersive" : "viewer bare"} aria-label={a.name} onCancel={fs.onCancel} onClose={onClose}>
-      <div ref={stage} className="viewer-stage">
+      {/* biome-ignore lint/a11y/useKeyWithClickEvents lint/a11y/noStaticElementInteractions: a mouse and touch shortcut; the button and the f key do the same */}
+      <div ref={stage} className="viewer-stage" onClick={a.kind !== "video" && fs.real ? fs.onPhotoClick : undefined}>
         <button type="button" className="icon-btn viewer-close" aria-label="Fechar" onClick={() => ref.current?.close()}>✕</button>
         {a.kind !== "video" && fs.real && <button type="button" className="icon-btn viewer-full" aria-label={fs.on ? "Sair da tela cheia" : "Tela cheia"} aria-pressed={fs.on} onClick={fs.toggle}>⛶</button>}
         <button type="button" className="icon-btn viewer-nav prev" aria-label="Foto anterior" disabled={!prev} onClick={() => prev && onSelect(prev.id)}>‹</button>
