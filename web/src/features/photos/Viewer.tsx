@@ -12,6 +12,7 @@ import { ConfirmButton } from "../../ui/ConfirmButton";
 import { Segmented } from "../../ui/Segmented";
 import { ToastView, useToast } from "../../ui/Toast";
 import { ShareButton } from "./ShareSheet";
+import { Compare } from "./Compare";
 import { Thumb } from "./PhotoGrid";
 
 /** Which member of an edited/RAW pair the viewer shows ("compare" shows both). */
@@ -49,6 +50,7 @@ export function Viewer({ assets, loaded, id, onSelect, onClose, onMore }: {
   const rawId = item?.raw_id ?? d?.raw_id ?? null;
   const shownId = mode === "raw" && rawId ? rawId : id;
   const { data: shown } = useAsset(shownId);
+  const comparing = !missing && !!rawId && mode === "compare";
   const known = !!(item ?? d);
   // the mode carries over to the next photo only when it has a RAW too
   useEffect(() => { if (known && !rawId && mode !== "edit") setMode("edit"); }, [known, rawId, mode]);
@@ -65,6 +67,7 @@ export function Viewer({ assets, loaded, id, onSelect, onClose, onMore }: {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.altKey || e.metaKey || e.ctrlKey || e.shiftKey || albumsOpen) return; // browser shortcuts, and the album sheet's own keys
+      if (e.target instanceof HTMLInputElement && e.target.type === "range") return; // the compare line's own arrows
       if (e.key === "ArrowLeft" && prev) onSelect(prev.id);
       if (e.key === "ArrowRight" && next) onSelect(next.id);
     };
@@ -85,12 +88,12 @@ export function Viewer({ assets, loaded, id, onSelect, onClose, onMore }: {
   return (
     <dialog ref={ref} className={fs.immersive ? "viewer immersive" : "viewer"} aria-label={item?.name ?? d?.name ?? "Foto"} onCancel={fs.onCancel} onClose={() => { if (!closed.current) { closed.current = true; onClose(); } }}>
       {/* biome-ignore lint/a11y/useKeyWithClickEvents lint/a11y/noStaticElementInteractions: a mouse and touch shortcut; the button and the f key do the same */}
-      <div ref={stage} className="viewer-stage" onClick={photo ? fs.onPhotoClick : undefined}>
+      <div ref={stage} className="viewer-stage" onClick={photo && !comparing ? fs.onPhotoClick : undefined}>
         <button type="button" className="icon-btn viewer-close" aria-label="Fechar" onClick={() => ref.current?.close()}>✕</button>
         {photo && <button type="button" className="icon-btn viewer-full" aria-label={fs.on ? "Sair da tela cheia" : "Tela cheia"} aria-pressed={fs.on} onClick={fs.toggle}>⛶</button>}
         {i >= 0 && <button type="button" className="icon-btn viewer-nav prev" aria-label="Foto anterior" disabled={!prev} onClick={() => prev && onSelect(prev.id)}>‹</button>}
         {!missing && rawId && <div className="viewer-mode"><Segmented label="Versão" value={mode} onChange={setMode} options={[{ value: "edit", label: "Editada" }, { value: "raw", label: "RAW" }, { value: "compare", label: "Comparar" }]} /></div>}
-        {missing ? <p className="viewer-error" role="alert">Esta foto não está mais disponível.</p> : <Thumb asset={{ id: shownId, name: (shownId === id ? item?.name ?? d?.name : shown?.name) ?? "" }} size="large" />}
+        {missing ? <p className="viewer-error" role="alert">Esta foto não está mais disponível.</p> : comparing ? <Compare rawSrc={`/api/assets/${rawId}/thumb/large`} editSrc={`/api/assets/${id}/thumb/large`} name={item?.name ?? d?.name ?? ""} /> : <Thumb asset={{ id: shownId, name: (shownId === id ? item?.name ?? d?.name : shown?.name) ?? "" }} size="large" />}
         {i >= 0 && <button type="button" className="icon-btn viewer-nav next" aria-label="Próxima foto" disabled={!next} onClick={() => next && onSelect(next.id)}>›</button>}
       </div>
       <div className="viewer-panel">

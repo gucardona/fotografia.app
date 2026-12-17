@@ -59,4 +59,15 @@ describe("Viewer Editada | RAW", () => {
     expect(fetch.mock.calls.some(([u, i]) => u === "/api/assets/9" && i?.method === "DELETE")).toBe(true);
     expect(within(dialog).getByRole("button", { name: "Editada" }).getAttribute("aria-pressed")).toBe("true");
   });
+
+  it("Comparar shows both versions, and the arrows on its line move the line, not the photo", async () => {
+    setup();
+    const dialog = await screen.findByRole("dialog", { name: "rio.jpg" });
+    fireEvent.click(await within(dialog).findByRole("button", { name: "Comparar" }));
+    expect(within(dialog).getByRole("img", { name: "rio.jpg (RAW)" }).getAttribute("src")).toBe("/api/assets/9/thumb/large");
+    fireEvent.keyDown(within(dialog).getByRole("slider", { name: "Posição da comparação" }), { key: "ArrowRight" });
+    expect(screen.getByRole("dialog", { name: "rio.jpg" })).toBeTruthy();
+    fireEvent.keyDown(document.body, { key: "ArrowRight" });
+    await screen.findByRole("dialog", { name: "a.jpg" });
+  });
 });

@@ -84,6 +84,29 @@ test("an edited photo shows once with RAW, switches to its RAW, and the RAW is m
   await expect(raw.getByText("Editada")).toBeVisible();
 });
 
+test("compares the edit with its RAW by dragging the line, and a click on the photo stays out of full screen", async ({ page }) => {
+  await signIn(page);
+  await page.getByRole("link", { name: /Serra Catarinense/ }).click();
+  await page.getByRole("button", { name: /^Abrir rio-03/ }).click();
+  const viewer = page.getByRole("dialog", { name: "rio-03.jpg" });
+  await viewer.getByRole("group", { name: "Versão" }).getByRole("button", { name: "Comparar" }).click();
+  const range = viewer.getByRole("slider", { name: "Posição da comparação" });
+  await expect(range).toHaveValue("50");
+  const box = await viewer.locator(".viewer-stage").boundingBox();
+  if (!box) throw new Error("no stage");
+  const y = box.y + box.height * 0.75; // under the switch, clear of the side buttons
+  await page.mouse.move(box.x + box.width / 2, y);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.25, y, { steps: 8 });
+  await page.mouse.up();
+  await expect.poll(async () => Number(await range.inputValue())).toBeGreaterThanOrEqual(22);
+  expect(Number(await range.inputValue())).toBeLessThanOrEqual(28);
+  await viewer.getByRole("img", { name: "rio-03.jpg", exact: true }).click();
+  await expect(viewer.getByRole("button", { name: "Tela cheia", pressed: false })).toBeVisible();
+  await expect(viewer).not.toHaveClass(/immersive/);
+  expect(await page.evaluate(() => document.fullscreenElement)).toBeNull();
+});
+
 test("puts a photo in full screen and back", async ({ page }) => {
   await signIn(page);
   await page.getByRole("link", { name: /Serra Catarinense/ }).click();
