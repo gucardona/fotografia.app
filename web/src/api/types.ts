@@ -130,7 +130,21 @@ export interface SettingsStatus {
   open_uploads: number;
 }
 
-/** POST /index: what the index run changed. */
+/** GET /index and the 202 of POST /index: where the index run stands. `phase_seconds` is how long the phase has run, by the server's clock. */
+export interface IndexProgress {
+  phase: "idle" | "listing" | "reading" | "thumbnails" | "done" | "failed";
+  phase_seconds: number;
+  objects_done: number;
+  objects_total: number;
+  bytes_done: number;
+  bytes_total: number;
+  thumbs_done: number;
+  thumbs_total: number;
+  result?: IndexResult;
+  error?: string;
+}
+
+/** What the index run changed. */
 export interface IndexResult {
   added: number;
   changed: number;

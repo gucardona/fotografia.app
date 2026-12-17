@@ -267,10 +267,14 @@ func TestUnknownRevokedAndExpiredLinksAnswerTheSameEverywhere(t *testing.T) {
 	e.admin.Do("DELETE", fmt.Sprintf("/api/shares/%d", id), nil, 204, nil) // takes effect on the next request
 	e.now = e.now.Add(2 * time.Hour)                                       // the second link has expired
 
+	tampered := "x" + live[1:]
+	if live[0] == 'x' { // a random token can start with x already
+		tampered = "y" + live[1:]
+	}
 	routes := []string{"", "/assets/1/thumb/small", "/assets/1/download", "/zip"}
 	for _, p := range routes {
 		var first vResp
-		for i, tok := range []string{revoked, expiring, "x" + live[1:], "", strings.Repeat("a", 5000)} {
+		for i, tok := range []string{revoked, expiring, tampered, "", strings.Repeat("a", 5000)} {
 			r := e.visit("GET", "/api/s/"+tok+p, nil, nil)
 			if tok == "" { // "/api/s//..." is no route at all: it must still not hand out anything
 				if r.status == 200 {

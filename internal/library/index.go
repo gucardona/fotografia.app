@@ -42,6 +42,13 @@ type row struct {
 	live   bool // not in the trash
 }
 
+// Reading is how far the index is through the objects it has to read: the ones whose key is unknown or whose
+// ETag or size changed, and that are not a remembered duplicate. Objects it skips in microseconds do not count.
+type Reading struct {
+	Done, Total           int
+	DoneBytes, TotalBytes int64
+}
+
 // Index reconciles the database with the bucket: new keys become assets (hashed by streaming them once),
 // keys whose size or ETag changed are read again, keys that left the bucket are hidden and the same content under
 // a new key moves its row. It never deletes an asset row. Safe to run again at any time.
@@ -50,7 +57,8 @@ type row struct {
 // sha256 is unique): it is remembered in "skipped", counted in Duplicates and not downloaded again until its
 // ETag or size changes. A trashed row whose key gets new content stays trashed. An object that cannot be read
 // is logged by key, counted in Failed and left for the next run. Hiding only runs after a complete listing.
-func Index(ctx context.Context, store storage.Store, db *sql.DB) (Result, error) {
+// onRead, when not nil, is called once the listing is done (nothing read yet) and after each object read.
+func Index(ctx context.Context, store storage.Store, db *sql.DB, onRead func(Reading)) (Result, error) {
 	var res Result
 	byKey, byHash, err := load(ctx, db)
 	if err != nil {
@@ -74,6 +82,20 @@ func Index(ctx context.Context, store storage.Store, db *sql.DB) (Result, error)
 	}); err != nil {
 		return res, fmt.Errorf("list the bucket: %w", err)
 	}
+	var rd Reading
+	for _, o := range objs {
+		cur, known := byKey[o.Key]
+		sk, wasSkipped := skipped[o.Key]
+		indexed := known && cur.etag == o.ETag && cur.size == o.Size
+		duplicate := wasSkipped && sk.etag == o.ETag && sk.size == o.Size
+		if !indexed && !duplicate {
+			rd.Total++
+			rd.TotalBytes += o.Size
+		}
+	}
+	if onRead != nil {
+		onRead(rd)
+	}
 	folders := map[string]int64{}
 	for _, o := range objs {
 		cur, known := byKey[o.Key]
@@ -89,7 +111,13 @@ func Index(ctx context.Context, store storage.Store, db *sql.DB) (Result, error)
 		sk, wasSkipped := skipped[o.Key]
 		sha := sk.sha
 		if !wasSkipped || sk.etag != o.ETag || sk.size != o.Size {
-			if sha, err = hash(ctx, store, o.Key); err != nil {
+			sha, err = hash(ctx, store, o.Key)
+			rd.Done++
+			rd.DoneBytes += o.Size
+			if onRead != nil {
+				onRead(rd)
+			}
+			if err != nil {
 				slog.WarnContext(ctx, "index: cannot read object", "key", o.Key, "err", err)
 				res.Failed++
 				continue

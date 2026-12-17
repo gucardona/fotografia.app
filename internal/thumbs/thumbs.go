@@ -255,8 +255,9 @@ func (s *Service) RetryFailed(ctx context.Context) (int64, error) {
 // returns how many assets it handled. An asset whose file cannot be decoded is marked thumb_failed and left alone
 // from then on (see RetryFailed); an asset that fails for any other reason (storage, disk, a cancelled ctx) is
 // left as it was and tried again by the next Run. The CLI and the server each serialise their own runs, so running
-// both at once repeats some work, harmlessly.
-func (s *Service) Run(ctx context.Context) int {
+// both at once repeats some work, harmlessly. progress, when not nil, gets (0, total) once the assets are listed
+// and (done, total) after each one is handled.
+func (s *Service) Run(ctx context.Context, progress func(done, total int)) int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	rows, err := s.DB.QueryContext(ctx, `SELECT id FROM assets WHERE kind IN ('photo','video') AND width IS NULL
@@ -274,6 +275,17 @@ func (s *Service) Run(ctx context.Context) int {
 	}
 	_ = rows.Close()
 
+	var mu sync.Mutex
+	done := 0
+	report := func(add int) {
+		if progress != nil {
+			mu.Lock()
+			done += add
+			progress(done, len(ids))
+			mu.Unlock()
+		}
+	}
+	report(0)
 	work := make(chan int64)
 	var wg sync.WaitGroup
 	for range _workers {
@@ -282,6 +294,7 @@ func (s *Service) Run(ctx context.Context) int {
 			defer wg.Done()
 			for id := range work {
 				_ = s.make(ctx, id)
+				report(1)
 			}
 		}()
 	}

@@ -99,7 +99,7 @@ func TestPurgeOneNowAndDaily(t *testing.T) {
 	_, c, fake := newUploadApp(t)
 	fake.Put(_day+"/a.jpg", []byte("aaa"))
 	fake.Put(_day+"/b.jpg", []byte("bbb"))
-	c.Do("POST", "/api/index", nil, 200, nil)
+	c.Index()
 	var pg page
 	var folders []*node
 	c.Do("GET", "/api/folders", nil, 200, &folders)
@@ -138,7 +138,7 @@ func TestPurgeOneNowAndDaily(t *testing.T) {
 func TestMoveFolderEndpoint(t *testing.T) {
 	app, c, fake := newUploadApp(t)
 	fake.Put(_day+"/a.jpg", []byte("aaa"))
-	c.Do("POST", "/api/index", nil, 200, nil)
+	c.Index()
 	var folders []*node
 	c.Do("GET", "/api/folders", nil, 200, &folders)
 	event := folders[0].Children[0]
@@ -189,7 +189,7 @@ func TestMoveFolderEndpoint(t *testing.T) {
 func TestIndexAndFolderMoveExcludeEachOther(t *testing.T) {
 	app, c, fake := newUploadApp(t)
 	fake.Put(_day+"/a.jpg", []byte("aaa"))
-	c.Do("POST", "/api/index", nil, 200, nil)
+	c.Index()
 	var folders []*node
 	c.Do("GET", "/api/folders", nil, 200, &folders)
 	url := fmt.Sprintf("/api/folders/%d/move", folders[0].Children[0].ID)
@@ -212,5 +212,5 @@ func TestIndexAndFolderMoveExcludeEachOther(t *testing.T) {
 	if _, err := app.Server().DB.Exec(`UPDATE move_jobs SET status = 'done'`); err != nil {
 		t.Fatal(err)
 	}
-	c.Do("POST", "/api/index", nil, 200, nil)
+	c.Index()
 }

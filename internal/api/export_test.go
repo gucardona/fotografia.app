@@ -1,5 +1,7 @@
 package api
 
+import "time"
+
 // HoldIndex makes the server believe an index run is in progress until the returned function is called.
 func (s *Server) HoldIndex() func() { s.indexing.Add(1); return func() { s.indexing.Add(-1) } }
 
@@ -25,4 +27,10 @@ func (s *Server) HoldZips(ip string, n int) func() {
 			s.zips.drop(ip)
 		}
 	}
+}
+
+// HoldRun makes the server believe a run is in its reading phase until the returned function ends it.
+func (s *Server) HoldRun() func() {
+	s.prog.update(time.Now(), func(p *indexProgress) { p.Phase = _reading })
+	return func() { s.prog.update(time.Now(), func(p *indexProgress) { p.Phase = _done }) }
 }

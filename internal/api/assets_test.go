@@ -26,7 +26,7 @@ func thumbApp(t *testing.T) (*apitest.App, *apitest.Client) {
 		c.B2 = storage.S3Config{Endpoint: fake.URL, Bucket: "b", KeyID: "id", AppKey: "k"}
 	})
 	c := app.AddAdmin()
-	c.Do("POST", "/api/index", nil, 200, nil)
+	c.Index()
 	app.Server().WaitThumbs()
 	return app, c
 }
