@@ -183,6 +183,12 @@ dialog.viewer::backdrop { background: var(--scrim); }
 .viewer-stage > img { max-width: 100%; max-height: 100%; object-fit: contain; }
 .viewer-error { margin: 0; padding: 0 24px; color: #fff; }
 .viewer-close { position: absolute; top: calc(12px + env(safe-area-inset-top)); left: 12px; z-index: 1; }
+.viewer-full { position: absolute; top: calc(12px + env(safe-area-inset-top)); right: 12px; z-index: 1; }
+.viewer-stage:fullscreen { height: 100%; }
+.viewer-stage:fullscreen > img { max-height: 100vh; }
+dialog.viewer.immersive[open] { display: block; }
+dialog.viewer.immersive .viewer-stage { height: 100vh; height: 100dvh; }
+dialog.viewer.immersive .viewer-panel { display: none; }
 .viewer-nav { position: absolute; top: 50%; transform: translateY(-50%); font-size: 26px; line-height: 1; }
 .viewer-nav.prev { left: 12px; }
 .viewer-nav.next { right: 12px; }

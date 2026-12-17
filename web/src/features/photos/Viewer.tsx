@@ -4,6 +4,7 @@ import { api } from "../../api/client";
 import { useAlbums, useAsset } from "../../api/queries";
 import type { AssetDetail, AssetItem } from "../../api/types";
 import { errorMessage, useAction } from "../../hooks/useAction";
+import { useFullscreen } from "../../lib/useFullscreen";
 import { dayLabel, prettyFolder } from "../../lib/format";
 import { ListGroup, ListRow } from "../../ui/ListGroup";
 import { Sheet } from "../../ui/Sheet";
@@ -27,6 +28,7 @@ export function Viewer({ assets, loaded, id, onSelect, onClose, onMore }: {
   onMore?: () => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const stage = useRef<HTMLDivElement>(null);
   const closed = useRef(false); // Chromium can report the close of a dialog that holds another dialog twice; going Back twice would leave the folder
   const [albumsOpen, setAlbumsOpen] = useState(false);
   const i = assets.findIndex((a) => a.id === id);
@@ -37,6 +39,8 @@ export function Viewer({ assets, loaded, id, onSelect, onClose, onMore }: {
   const qc = useQueryClient();
   const toast = useToast();
   const missing = isError || (loaded && i === -1);
+  const photo = !missing && (item?.kind ?? d?.kind) !== "video";
+  const fs = useFullscreen(stage, photo && !albumsOpen);
 
   useEffect(() => {
     const dlg = ref.current;
@@ -67,9 +71,10 @@ export function Viewer({ assets, loaded, id, onSelect, onClose, onMore }: {
   };
 
   return (
-    <dialog ref={ref} className="viewer" aria-label={item?.name ?? d?.name ?? "Foto"} onClose={() => { if (!closed.current) { closed.current = true; onClose(); } }}>
-      <div className="viewer-stage">
+    <dialog ref={ref} className={fs.immersive ? "viewer immersive" : "viewer"} aria-label={item?.name ?? d?.name ?? "Foto"} onCancel={fs.onCancel} onClose={() => { if (!closed.current) { closed.current = true; onClose(); } }}>
+      <div ref={stage} className="viewer-stage">
         <button type="button" className="icon-btn viewer-close" aria-label="Fechar" onClick={() => ref.current?.close()}>✕</button>
+        {photo && <button type="button" className="icon-btn viewer-full" aria-label={fs.on ? "Sair da tela cheia" : "Tela cheia"} aria-pressed={fs.on} onClick={fs.toggle}>⛶</button>}
         {i >= 0 && <button type="button" className="icon-btn viewer-nav prev" aria-label="Foto anterior" disabled={!prev} onClick={() => prev && onSelect(prev.id)}>‹</button>}
         {missing ? <p className="viewer-error" role="alert">Esta foto não está mais disponível.</p> : <Thumb asset={{ id, name: item?.name ?? d?.name ?? "" }} size="large" />}
         {i >= 0 && <button type="button" className="icon-btn viewer-nav next" aria-label="Próxima foto" disabled={!next} onClick={() => next && onSelect(next.id)}>›</button>}
