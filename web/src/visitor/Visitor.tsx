@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, api } from "../api/client";
+import { useFullscreen } from "../lib/useFullscreen";
 import { dayLabel, prettyFolder } from "../lib/format";
 
 /** A photo or video of a shared link: the only things a visitor is told about it. */
@@ -146,6 +147,8 @@ function Album({ token, meta }: { token: string; meta: Meta }) {
 /** One photo at full screen: previous, next, close, and the download when the link gives this file. */
 function Viewer({ token, assets, mode, id, onSelect, onClose }: { token: string; assets: VAsset[]; mode: Meta["can_download"]; id: number; onSelect: (id: number) => void; onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const stage = useRef<HTMLDivElement>(null);
+  const fs = useFullscreen(stage, assets.find((x) => x.id === id)?.kind !== "video");
   const i = assets.findIndex((a) => a.id === id);
   const a = assets[i];
   const prev = assets[i - 1];
@@ -167,9 +170,10 @@ function Viewer({ token, assets, mode, id, onSelect, onClose }: { token: string;
   }, [prev, next, onSelect]);
   if (!a) return null;
   return (
-    <dialog ref={ref} className="viewer bare" aria-label={a.name} onClose={onClose}>
-      <div className="viewer-stage">
+    <dialog ref={ref} className={fs.immersive ? "viewer bare immersive" : "viewer bare"} aria-label={a.name} onCancel={fs.onCancel} onClose={onClose}>
+      <div ref={stage} className="viewer-stage">
         <button type="button" className="icon-btn viewer-close" aria-label="Fechar" onClick={() => ref.current?.close()}>✕</button>
+        {a.kind !== "video" && fs.real && <button type="button" className="icon-btn viewer-full" aria-label={fs.on ? "Sair da tela cheia" : "Tela cheia"} aria-pressed={fs.on} onClick={fs.toggle}>⛶</button>}
         <button type="button" className="icon-btn viewer-nav prev" aria-label="Foto anterior" disabled={!prev} onClick={() => prev && onSelect(prev.id)}>‹</button>
         <img src={url(token, a.id, "thumb/large")} alt={a.name} />
         <button type="button" className="icon-btn viewer-nav next" aria-label="Próxima foto" disabled={!next} onClick={() => next && onSelect(next.id)}>›</button>

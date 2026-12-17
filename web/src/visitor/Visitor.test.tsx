@@ -33,6 +33,22 @@ describe("Visitor", () => {
     expect(screen.getByText("O ZIP leva só os arquivos que este link deixa baixar.")).toBeTruthy();
   });
 
+  it("puts the photo in full screen from the visitor's viewer too, when the browser has the API", async () => {
+    Object.defineProperty(document, "fullscreenEnabled", { value: true, configurable: true });
+    Object.defineProperty(HTMLElement.prototype, "requestFullscreen", { value: () => Promise.resolve(), configurable: true, writable: true });
+    try {
+      mockFetch({ body: meta({ assets: [asset(1, "a.jpg"), asset(2, "v.mp4", { kind: "video" })] }) });
+      render(<Visitor token="tok" />);
+      await userEvent.click(await screen.findByRole("button", { name: "Abrir a.jpg" }));
+      expect(screen.getByRole("button", { name: "Tela cheia", pressed: false })).toBeTruthy();
+      await userEvent.click(screen.getByRole("button", { name: "Próxima foto" }));
+      expect(screen.queryByRole("button", { name: /tela cheia/i })).toBeNull();
+    } finally {
+      delete (document as unknown as Record<string, unknown>).fullscreenEnabled;
+      delete (HTMLElement.prototype as unknown as Record<string, unknown>).requestFullscreen;
+    }
+  });
+
   it("a view-only link has no download and no ZIP", async () => {
     mockFetch({ body: meta({ can_download: "none", zip: false, assets: [asset(1, "a.jpg", { download: false })] }) });
     render(<Visitor token="tok" />);
