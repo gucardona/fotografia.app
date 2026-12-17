@@ -107,6 +107,21 @@ test("compares the edit with its RAW by dragging the line, and a click on the ph
   expect(await page.evaluate(() => document.fullscreenElement)).toBeNull();
 });
 
+test("the page behind the viewer does not scroll, so it shows no scrollbar", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 300 }); // the folder page is taller than this
+  await signIn(page);
+  await page.getByRole("link", { name: /Serra Catarinense/ }).click();
+  const scrolls = () => page.evaluate(() => getComputedStyle(document.documentElement).overflowY !== "hidden" && document.documentElement.scrollHeight > innerHeight);
+  expect(await scrolls()).toBe(true);
+  await page.getByRole("button", { name: "Abrir rio-02.jpg" }).click();
+  const viewer = page.getByRole("dialog", { name: "rio-02.jpg" });
+  await expect(viewer).toBeVisible();
+  expect(await scrolls()).toBe(false);
+  await viewer.getByRole("button", { name: "Fechar" }).click();
+  await expect(viewer).toBeHidden();
+  expect(await scrolls()).toBe(true);
+});
+
 test("puts a photo in full screen and back", async ({ page }) => {
   await signIn(page);
   await page.getByRole("link", { name: /Serra Catarinense/ }).click();
@@ -124,9 +139,12 @@ test("puts a photo in full screen and back", async ({ page }) => {
   await expect(next.getByRole("button", { name: "Tela cheia", pressed: false })).toBeVisible();
   expect(await page.evaluate(() => document.fullscreenElement)).toBeNull();
   await expect(next).not.toHaveClass(/immersive/);
-  // a click on the photo itself does the same as the button
-  await next.getByRole("img", { name: "criciuma-01.jpg" }).click();
+  // a click on the photo itself does the same as the button, and the cursor says so
+  const shot = next.getByRole("img", { name: "criciuma-01.jpg" });
+  await expect(shot).toHaveCSS("cursor", "zoom-in");
+  await shot.click();
   await expect(next.getByRole("button", { name: "Sair da tela cheia", pressed: true })).toBeVisible();
+  await expect(shot).toHaveCSS("cursor", "zoom-out");
   await next.getByRole("img", { name: "criciuma-01.jpg" }).click();
   await expect(next.getByRole("button", { name: "Tela cheia", pressed: false })).toBeVisible();
   console.log(`full screen e2e (${tag(page)}): ${real ? "real" : "immersive"}`);
