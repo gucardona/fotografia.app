@@ -23,8 +23,8 @@ export default function globalSetup() {
   db.exec("INSERT INTO settings (key, value) VALUES ('auto_index', 'off')"); // the seeded photos have no object in the bucket: an automatic run would hide them
   const exif = JSON.stringify({ Make: "SONY", Model: "ILCE-7M4", LensModel: "FE 35mm F1.8", ISO: "400", FNumber: "2.8", ExposureTime: "1/250", FocalLength: "35.0 mm" });
   for (const p of photos) {
-    db.prepare("INSERT INTO assets (id, folder_id, key, kind, sha256, size, etag, mime, width, height, taken_at, day, exif_json) VALUES (?, 3, ?, 'photo', ?, 1, 'e', 'image/jpeg', 640, 427, ?, ?, ?)")
-      .run(p.id, `${day}/${p.name}`, `sha-${p.id}`, p.taken, p.taken.slice(0, 10), exif); // the server filled day at start, before these rows existed
+    db.prepare("INSERT INTO assets (id, folder_id, key, kind, sha256, size, etag, mime, width, height, taken_at, day, exif_json, rating, label) VALUES (?, 3, ?, 'photo', ?, 1, 'e', 'image/jpeg', 640, 427, ?, ?, ?, ?, ?)")
+      .run(p.id, `${day}/${p.name}`, `sha-${p.id}`, p.taken, p.taken.slice(0, 10), exif, p.id === 1 ? 3 : null, p.id === 1 ? "Vermelho" : null); // the server filled day at start, before these rows existed
     mkdirSync(`e2e-data/thumbs/${p.id}`, { recursive: true });
     for (const size of ["small", "large"]) copyFileSync("../internal/thumbs/testdata/photo.jpg", `e2e-data/thumbs/${p.id}/${size}.jpg`);
   }

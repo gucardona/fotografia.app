@@ -121,8 +121,8 @@ func TestOpenCreatesTheBaseline(t *testing.T) {
 	if got := strings.Join(tables, ","); got != "album_assets,albums,assets,folders,move_jobs,purged,sessions,settings,shares,skipped,uploads,users" {
 		t.Errorf("tables = %s, want album_assets,albums,assets,folders,move_jobs,purged,sessions,settings,shares,skipped,uploads,users", got)
 	}
-	if v := count(t, d, `PRAGMA user_version`); v != 8 || v != latestVersion() {
-		t.Errorf("user_version = %d, want 8 (the baseline plus the library, albums, uploads, move_jobs, shares, settings and asset day migrations)", v)
+	if v := count(t, d, `PRAGMA user_version`); v != 9 || v != latestVersion() {
+		t.Errorf("user_version = %d, want 9 (the baseline plus the library, albums, uploads, move_jobs, shares, settings, asset day and ratings migrations)", v)
 	}
 }
 
@@ -145,7 +145,7 @@ func TestOpenIsIdempotent(t *testing.T) {
 }
 
 func TestOpenRefusesUnknownVersions(t *testing.T) {
-	for _, v := range []int{9, 10} { // newer than this binary knows
+	for _, v := range []int{10, 11} { // newer than this binary knows
 		path := filepath.Join(testutil.TempDir(t), "t.db")
 		raw, err := sql.Open("sqlite", path)
 		if err != nil {
@@ -355,5 +355,32 @@ func TestAssetDayMigration(t *testing.T) {
 	mustExec(t, d, `DROP INDEX assets_day; ALTER TABLE assets DROP COLUMN day; PRAGMA user_version = 7;`)
 	if count(t, d, `PRAGMA user_version`) != 7 || count(t, d, `SELECT COUNT(*) FROM settings`) != 0 {
 		t.Error("the rollback should leave version 7 and the settings table")
+	}
+}
+
+// The 0009 migration re-kinds the sidecars the index used to call presets, leaves the real presets, and the rollback
+// its header documents leaves the version 8 tables.
+func TestRatingsMigrationReKindsSidecarsAndRollsBack(t *testing.T) {
+	path := filepath.Join(testutil.TempDir(t), "t.db")
+	d, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, d, `INSERT INTO folders (id, name, path) VALUES (1, 'x', 'x')`)
+	mustExec(t, d, `INSERT INTO assets (id, folder_id, key, kind, sha256, size, etag) VALUES
+		(1, 1, '2026/2026-09_Serra/DSC1.xmp', 'preset', 'h1', 1, 'e'), (2, 1, '_presets/a_b.xmp', 'preset', 'h2', 1, 'e')`)
+	mustExec(t, d, `ALTER TABLE assets DROP COLUMN rating; ALTER TABLE assets DROP COLUMN label; PRAGMA user_version = 8;`) // the rollback the header documents
+	if err := d.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if d, err = Open(path); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = d.Close() })
+	if count(t, d, `SELECT COUNT(*) FROM assets WHERE kind = 'other' AND id = 1`) != 1 || count(t, d, `SELECT COUNT(*) FROM assets WHERE kind = 'preset' AND id = 2`) != 1 {
+		t.Error("the sidecar should become other and the _presets/ file stay a preset")
+	}
+	if count(t, d, `SELECT COUNT(*) FROM assets WHERE rating IS NULL AND label IS NULL`) != 2 {
+		t.Error("rating and label start NULL")
 	}
 }

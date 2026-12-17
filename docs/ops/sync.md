@@ -74,6 +74,10 @@ The bucket may also hold `Lightroom/` (catalog backups and presets) and `Scripts
 - [ ] Put a test file in a new folder under `D:\Fotos`, run the task, and see it in the app after the next automatic index (or "Indexar agora" in Ajustes).
 - [ ] Two clicks on "Executar" in a row: the second logs "Another sync is running".
 
+## 9b. Stars and colors
+
+The `.xmp` sidecars that Lightroom Classic writes next to each raw (`DSC00815.xmp`) are synced like any other file, and the app reads `xmp:Rating` (stars) and `xmp:Label` (color) from them and shows both on the photo with the same name (`DSC00815.ARW`). For JPEG, DNG and HEIC the app reads the XMP inside the file. For this to work, Lightroom Classic needs "Gravar alterações automaticamente em XMP" on (Catálogo > Configurações do catálogo > Metadados). Flags (pick/reject) stay in the catalog and do not arrive. Lightroom mobile ratings do not arrive either unless the mobile library is synced to Classic.
+
 ## 10. Troubleshooting
 
 - Access denied / 403 in the log: the key lacks a capability. Check the three in [b2-setup.md](b2-setup.md) section 6; rclone may also need `listAllBucketNames`. Never add `deleteFiles`.

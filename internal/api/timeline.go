@@ -23,7 +23,7 @@ const (
 const _dayKey = `COALESCE(a.day, '')`
 
 // allAssets is GET /api/assets: every visible photo and video in one timeline, newest day first and then newest id,
-// one page per call, filtered by from/to (inclusive days), camera, lens, kind and favorite. The cursor is "day|id" of the
+// one page per call, filtered by from/to (inclusive days), camera, lens, label, kind, favorite and rating_min (stars). The cursor is "day|id" of the
 // last asset of the previous page.
 // shortcut: the filters scan the rows the day index yields, fine for thousands of photos; index the EXIF fields when the library holds tens of thousands.
 func (s *Server) allAssets(w http.ResponseWriter, r *http.Request) error {
@@ -61,6 +61,16 @@ func (s *Server) allAssets(w http.ResponseWriter, r *http.Request) error {
 	}
 	if v := q.Get("lens"); v != "" {
 		where, args = append(where, _lens+" = ?"), append(args, v)
+	}
+	if v := q.Get("rating_min"); v != "" {
+		if n, err := strconv.Atoi(v); err != nil || n < 1 || n > 5 {
+			bad.Add("rating_min", "Escolha de 1 a 5 estrelas")
+		} else {
+			where, args = append(where, "a.rating >= ?"), append(args, n)
+		}
+	}
+	if v := q.Get("label"); v != "" {
+		where, args = append(where, "a.label = ?"), append(args, v)
 	}
 	if err := bad.Err(); err != nil {
 		return err
@@ -121,7 +131,7 @@ func (s *Server) facets(r *http.Request, expr string) ([]facet, error) {
 	return out, rows.Err()
 }
 
-// assetFacets is GET /api/assets/facets: the cameras and lenses of the library, for the filter menus of Fotos.
+// assetFacets is GET /api/assets/facets: the cameras, lenses and color labels of the library, for the filter menus of Fotos.
 func (s *Server) assetFacets(w http.ResponseWriter, r *http.Request) error {
 	cams, err := s.facets(r, _camera)
 	if err != nil {
@@ -131,6 +141,10 @@ func (s *Server) assetFacets(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	httpx.WriteJSON(w, http.StatusOK, map[string][]facet{"cameras": cams, "lenses": lenses})
+	labels, err := s.facets(r, `COALESCE(a.label, '')`)
+	if err != nil {
+		return err
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string][]facet{"cameras": cams, "lenses": lenses, "labels": labels})
 	return nil
 }

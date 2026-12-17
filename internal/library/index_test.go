@@ -397,3 +397,78 @@ func TestBackfillDaysFillsWhatIsEmptyOnceAndLeavesTheRest(t *testing.T) {
 		}
 	}
 }
+
+const _sidecarDir = "2026/2026-09_Serra/2026-09-06_Rastro/01-Originals/"
+
+func xmpRating(stars int, label string) []byte {
+	return []byte(fmt.Sprintf(`<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description xmlns:xmp="http://ns.adobe.com/xap/1.0/" xmp:Rating="%d" xmp:Label="%s"/></rdf:RDF></x:xmpmeta>`, stars, label))
+}
+
+func rating(t *testing.T, d *sql.DB, key string) string {
+	t.Helper()
+	return one(t, d, `SELECT COALESCE(rating, 'null') || '/' || COALESCE(label, 'null') FROM assets WHERE key = ?`, key)
+}
+
+func TestIndexLinksASidecarToItsPhoto(t *testing.T) {
+	fake, st, d := setup(t)
+	fake.Put(_sidecarDir+"DSC00815.ARW", []byte("raw"))
+	fake.Put(_sidecarDir+"dsc00815.jpg", []byte("jpg, another case"))
+	fake.Put(_sidecarDir+"DSC00815.xmp", xmpRating(3, "Vermelho"))
+	fake.Put(_sidecarDir+"DSC00816.ARW", []byte("other raw"))
+	fake.Put(_sidecarDir+"DSC008150.ARW", []byte("a longer name"))
+	run(t, st, d)
+	if got := one(t, d, `SELECT kind FROM assets WHERE key LIKE '%.xmp'`); got != "other" {
+		t.Errorf("sidecar kind = %q, want other", got)
+	}
+	for key, want := range map[string]string{
+		_sidecarDir + "DSC00815.xmp": "3/Vermelho", _sidecarDir + "DSC00815.ARW": "3/Vermelho", _sidecarDir + "dsc00815.jpg": "3/Vermelho",
+		_sidecarDir + "DSC00816.ARW": "null/null", _sidecarDir + "DSC008150.ARW": "null/null",
+	} {
+		if got := rating(t, d, key); got != want {
+			t.Errorf("%s = %s, want %s", key, got, want)
+		}
+	}
+
+	// the sidecar changes: the photo follows
+	fake.Put(_sidecarDir+"DSC00815.xmp", xmpRating(5, "Azul"))
+	run(t, st, d)
+	if got := rating(t, d, _sidecarDir+"DSC00815.ARW"); got != "5/Azul" {
+		t.Errorf("after the sidecar changed = %s, want 5/Azul", got)
+	}
+
+	// the sidecar goes: the photo keeps what it had
+	fake.Delete(_sidecarDir + "DSC00815.xmp")
+	run(t, st, d)
+	if got := rating(t, d, _sidecarDir+"DSC00815.ARW"); got != "5/Azul" {
+		t.Errorf("after the sidecar left = %s, want the last values", got)
+	}
+}
+
+func TestIndexLinksASidecarIndexedBeforeItsPhoto(t *testing.T) {
+	fake, st, d := setup(t)
+	fake.Put(_sidecarDir+"DSC00815.xmp", xmpRating(2, ""))
+	run(t, st, d)
+	fake.Put(_sidecarDir+"DSC00815.ARW", []byte("raw"))
+	run(t, st, d)
+	if got := rating(t, d, _sidecarDir+"DSC00815.ARW"); got != "2/null" {
+		t.Errorf("photo = %s, want 2/null", got)
+	}
+}
+
+func TestLinkSidecarsIsIdempotentAndLeavesEmbeddedValuesAlone(t *testing.T) {
+	fake, st, d := setup(t)
+	fake.Put(_sidecarDir+"DSC00815.ARW", []byte("raw"))
+	fake.Put(_sidecarDir+"DSC00815.xmp", []byte("<x:xmpmeta/>")) // a sidecar with neither value
+	run(t, st, d)
+	if _, err := d.Exec(`UPDATE assets SET rating = 4, label = 'Verde' WHERE key LIKE '%.ARW'`); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := library.LinkSidecars(context.Background(), d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := rating(t, d, _sidecarDir+"DSC00815.ARW"); got != "4/Verde" {
+		t.Errorf("photo = %s, want 4/Verde (a sidecar without stars or color leaves the photo as it is)", got)
+	}
+}

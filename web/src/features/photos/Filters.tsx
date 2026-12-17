@@ -7,6 +7,8 @@ export interface FilterValues {
   to: string;
   camera: string;
   lens: string;
+  rating_min: string;
+  label: string;
   kind: "" | "photo" | "video";
   favorite: boolean;
 }
@@ -23,7 +25,7 @@ export function Filters({ value, onChange, facets, any, onClear }: {
   any: boolean;
   onClear: () => void;
 }) {
-  const menu = (id: string, label: string, key: "camera" | "lens", list: Facets["cameras"]) => (
+  const menu = (id: string, label: string, key: "camera" | "lens" | "label", list: Facets["cameras"]) => (
     <div className="field-row">
       <label htmlFor={id}>{label}</label>
       <select id={id} value={value[key]} onChange={(e) => onChange({ [key]: e.target.value })}>
@@ -44,6 +46,15 @@ export function Filters({ value, onChange, facets, any, onClear }: {
       </div>
       {menu("f-camera", "Câmera", "camera", facets?.cameras ?? [])}
       {menu("f-lens", "Lente", "lens", facets?.lenses ?? [])}
+      <div className="field-row">
+        <label htmlFor="f-rating">Estrelas</label>
+        <select id="f-rating" value={value.rating_min} onChange={(e) => onChange({ rating_min: e.target.value })}>
+          <option value="">Todas</option>
+          {[1, 2, 3, 4].map((n) => <option key={n} value={n}>{n} ou mais</option>)}
+          <option value="5">5</option>
+        </select>
+      </div>
+      {menu("f-label", "Cor", "label", facets?.labels ?? [])}
       <div className="field-row">
         <label htmlFor="f-kind">Tipo</label>
         <select id="f-kind" value={value.kind} onChange={(e) => onChange({ kind: e.target.value as FilterValues["kind"] })}>
