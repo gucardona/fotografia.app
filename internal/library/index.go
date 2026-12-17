@@ -315,6 +315,44 @@ func folderOf(ctx context.Context, db *sql.DB, cache map[string]int64, key strin
 	return ensureFolder(ctx, db, cache, path.Dir(key))
 }
 
+// Refolder moves the assets still in "Sem pasta" whose key now follows the layout (the nested sub folders an older
+// version did not accept) to their folder. The index skips unchanged keys, so it would never move them.
+func Refolder(ctx context.Context, db *sql.DB) error {
+	rows, err := db.QueryContext(ctx, `SELECT a.id, a.key FROM assets a JOIN folders f ON f.id = a.folder_id WHERE f.path = ''`)
+	if err != nil {
+		return err
+	}
+	moves := map[int64]string{}
+	for rows.Next() {
+		var id int64
+		var key string
+		if err := rows.Scan(&id, &key); err != nil {
+			_ = rows.Close()
+			return err
+		}
+		if p, ok := ParseKey(key); ok && !p.Preset {
+			moves[id] = key
+		}
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	cache := map[string]int64{}
+	for id, key := range moves {
+		fid, err := folderOf(ctx, db, cache, key)
+		if err != nil {
+			return err
+		}
+		if _, err := db.ExecContext(ctx, `UPDATE assets SET folder_id = ? WHERE id = ?`, fid, id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // ensureFolder returns the id of the folder with this bucket prefix (without the final slash), creating it and its
 // parents when missing. The empty prefix is "Sem pasta".
 func ensureFolder(ctx context.Context, db *sql.DB, cache map[string]int64, p string) (int64, error) {

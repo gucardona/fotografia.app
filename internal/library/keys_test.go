@@ -18,7 +18,10 @@ func TestParseKey(t *testing.T) {
 		{"random/file.jpg", Parsed{}, false},
 		{"file.jpg", Parsed{}, false},
 		{"2025/2026-09_Evento/a.jpg", Parsed{}, false}, // the event's year differs from the year folder
-		{"2026/2026-09_Evento/2026-09-06_Lugar/01-Originals/deeper/a.jpg", Parsed{}, false},
+		{"2026/2026-09_Evento/2026-09-06_Lugar/02-Exports/1-JPG/a.jpg",
+			Parsed{Year: "2026", Event: "Evento", Day: "06", Place: "Lugar", Sub: "02-Exports/1-JPG"}, true},
+		{"2026/2026-12_Troca/03-Videos/Editados/Quebra de telhas/a.mp4",
+			Parsed{Year: "2026", Event: "Troca", Sub: "03-Videos/Editados/Quebra de telhas"}, true},
 		{"2026/2026-09_Evento/", Parsed{}, false},
 	}
 	for _, tc := range tests {

@@ -45,7 +45,7 @@ gustavo-fotos/
 
 - Pattern: `<year>/<YYYY-MM>_<Event>/<YYYY-MM-DD>_<Place>/<file>`. Slugs use hyphens and keep accents out; `xx` replaces an unknown day.
 - Upload asks for year, event and place, suggests the date from the EXIF `DateTimeOriginal`, and builds the key. The app never invents a different layout.
-- Inside a day folder: `01-Originals` and `02-Exports`, as in Gustavo's local `Fotos` folder. Upload suggests `01-Originals` for ARW and video, `02-Exports` for JPEG, and he can change it. Indexing accepts both shapes (day folders or event only).
+- Inside a day folder: `01-Originals` and `02-Exports`, as in Gustavo's local `Fotos` folder. Upload suggests `01-Originals` for ARW and video, `02-Exports` for JPEG, and he can change it. Indexing accepts both shapes (day folders or event only), and sub folders at any depth under them (`02-Exports/1-JPG`); upload and folder moves write only the named sub folders.
 - Presets (`.xmp`) and other files go under a `_presets/` prefix at the root, until Gustavo says otherwise.
 
 ## Sync: PC, B2 and the app
