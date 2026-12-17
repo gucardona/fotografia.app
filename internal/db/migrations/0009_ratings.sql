@@ -10,4 +10,7 @@
 -- ALTER TABLE assets DROP COLUMN label; PRAGMA user_version = 8;
 ALTER TABLE assets ADD COLUMN rating INTEGER;
 ALTER TABLE assets ADD COLUMN label TEXT;
-UPDATE assets SET kind = 'other' WHERE kind = 'preset' AND key NOT LIKE '\_presets/%' ESCAPE '\';
+-- The sidecars indexed before this column existed are read again by the next index run: an empty etag never matches
+-- the bucket's, so the index downloads them (they are small) and parses their stars and color.
+UPDATE assets SET kind = 'other', etag = '' WHERE kind = 'preset' AND key NOT LIKE '\_presets/%' ESCAPE '\';
+UPDATE assets SET etag = '' WHERE kind = 'other' AND lower(key) LIKE '%.xmp' AND key NOT LIKE '\_presets/%' ESCAPE '\';

@@ -472,3 +472,25 @@ func TestLinkSidecarsIsIdempotentAndLeavesEmbeddedValuesAlone(t *testing.T) {
 		t.Errorf("photo = %s, want 4/Verde (a sidecar without stars or color leaves the photo as it is)", got)
 	}
 }
+
+// A sidecar indexed before the ratings migration (kind preset, no stars, etag cleared by the migration) is read by
+// the next run, which gives its photo the stars without counting it as a duplicate or hiding it.
+func TestIndexReadsAgainTheSidecarsIndexedBeforeRatingsExisted(t *testing.T) {
+	fake, st, d := setup(t)
+	fake.Put(_sidecarDir+"DSC00815.ARW", []byte("raw"))
+	fake.Put(_sidecarDir+"DSC00815.xmp", xmpRating(4, "Verde"))
+	run(t, st, d)
+	if _, err := d.Exec(`UPDATE assets SET rating = NULL, label = NULL; UPDATE assets SET kind = 'preset' WHERE key LIKE '%.xmp';
+		UPDATE assets SET kind = 'other', etag = '' WHERE kind = 'preset'`); err != nil { // what 0009 does to such rows
+		t.Fatal(err)
+	}
+	if r := run(t, st, d); r.Changed != 1 || r.Duplicates != 0 || r.Hidden != 0 {
+		t.Errorf("run = %+v, want the sidecar read again once", r)
+	}
+	if got := rating(t, d, _sidecarDir+"DSC00815.ARW"); got != "4/Verde" {
+		t.Errorf("photo = %s, want 4/Verde", got)
+	}
+	if got := one(t, d, `SELECT hidden FROM assets WHERE key LIKE '%.xmp'`); got != "0" {
+		t.Errorf("sidecar hidden = %s", got)
+	}
+}
