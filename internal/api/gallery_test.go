@@ -306,3 +306,39 @@ func TestFavoriteOnEitherMemberOfAPairSetsBoth(t *testing.T) {
 		t.Errorf("favorite the RAW: answer %+v, %d favorites, want 2", d, favs())
 	}
 }
+
+func TestFolderCountsCountAPairOnceWhereBothAreUnderTheFolder(t *testing.T) {
+	app := apitest.New(t)
+	c := app.AddAdmin()
+	if _, err := app.Server().DB.Exec(`INSERT INTO folders (id, parent_id, name, path) VALUES (1, NULL, '2026', '2026'),
+			(2, 1, '2026-09_Serra', '2026/2026-09_Serra'), (3, 2, '2026-09-06_Rio', '2026/2026-09_Serra/2026-09-06_Rio'),
+			(4, 3, '1-Originals', '2026/2026-09_Serra/2026-09-06_Rio/1-Originals'), (5, 3, '2-Exports', '2026/2026-09_Serra/2026-09-06_Rio/2-Exports'),
+			(6, 1, '2026-10_Lago', '2026/2026-10_Lago'), (7, 6, '1-Originals', '2026/2026-10_Lago/1-Originals'), (8, 6, '2-Exports', '2026/2026-10_Lago/2-Exports');
+		INSERT INTO assets (id, folder_id, key, kind, sha256, size, etag) VALUES
+			(1, 4, 'a.ARW', 'photo', 'h1', 1, 'e'), (2, 4, 'b.ARW', 'photo', 'h2', 1, 'e'), (3, 5, 'a.jpg', 'photo', 'h3', 1, 'e'),
+			(4, 7, 'c.ARW', 'photo', 'h4', 1, 'e'), (5, 8, 'c.jpg', 'photo', 'h5', 1, 'e');
+		UPDATE assets SET edit_id = 3 WHERE id = 1; UPDATE assets SET edit_id = 5 WHERE id = 4`); err != nil {
+		t.Fatal(err)
+	}
+	var tree []*node
+	c.Do("GET", "/api/folders", nil, 200, &tree)
+	got := map[int64]int{}
+	var walk func(ns []*node)
+	walk = func(ns []*node) {
+		for _, n := range ns {
+			got[n.ID] = n.Count
+			walk(n.Children)
+		}
+	}
+	walk(tree)
+	want := map[int64]int{1: 3, 2: 2, 3: 2, 4: 2, 5: 1, 6: 1, 7: 1, 8: 1}
+	if len(got) != len(want) {
+		t.Fatalf("counts = %v, want %v", got, want)
+	}
+	for id, n := range want {
+		if got[id] != n {
+			t.Errorf("counts = %v, want %v", got, want)
+			break
+		}
+	}
+}
