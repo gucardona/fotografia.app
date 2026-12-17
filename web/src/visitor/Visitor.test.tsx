@@ -1,6 +1,6 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { bodyOf, mockFetch } from "../test/fixtures";
 import { Visitor } from "./Visitor";
 
@@ -41,6 +41,9 @@ describe("Visitor", () => {
       render(<Visitor token="tok" />);
       await userEvent.click(await screen.findByRole("button", { name: "Abrir a.jpg" }));
       expect(screen.getByRole("button", { name: "Tela cheia", pressed: false })).toBeTruthy();
+      const asked = vi.spyOn(HTMLElement.prototype, "requestFullscreen");
+      await userEvent.click(within(screen.getByRole("dialog", { name: "a.jpg" })).getByRole("img", { name: "a.jpg" })); // a click on the photo asks too
+      expect(asked).toHaveBeenCalledOnce();
       await userEvent.click(screen.getByRole("button", { name: "Próxima foto" }));
       expect(screen.queryByRole("button", { name: /tela cheia/i })).toBeNull();
     } finally {

@@ -39,6 +39,8 @@ export function useFullscreen(stage: RefObject<HTMLElement | null>, keys = true)
     immersive,
     real,
     toggle,
+    /** For the stage's onClick: a click on the photo itself toggles, like the button (the keyboard has `f`). */
+    onPhotoClick: (e: { target: EventTarget }) => { if (e.target instanceof HTMLImageElement) toggle(); },
     /** The dialog's cancel (Esc): in immersive mode it leaves immersive mode instead of closing the viewer. */
     onCancel: (e: { preventDefault: () => void }) => { if (immersive) { e.preventDefault(); setImmersive(false); } },
   };
