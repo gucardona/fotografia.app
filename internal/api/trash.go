@@ -94,7 +94,7 @@ func (s *Server) trash(w http.ResponseWriter, r *http.Request) error {
 	for rows.Next() {
 		var it trashItem
 		var key, deleted string
-		if err := rows.Scan(&it.ID, &key, &it.Kind, &it.TakenAt, &it.Width, &it.Height, &it.Favorite, &deleted); err != nil {
+		if err := rows.Scan(&it.ID, &key, &it.Kind, &it.TakenAt, &it.Day, &it.Width, &it.Height, &it.Favorite, &deleted); err != nil {
 			return err
 		}
 		it.Name = key[strings.LastIndex(key, "/")+1:]

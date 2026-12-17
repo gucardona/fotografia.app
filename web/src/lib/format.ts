@@ -3,8 +3,8 @@ export function prettyFolder(name: string): string {
   return name.replace(/^\d{4}(-\d{2}(-(\d{2}|xx))?)?_/, "").replaceAll("-", " ");
 }
 
-/** "6 de setembro de 2026" from the date part of a taken_at; "Sem data" when the file has none. */
-export function dayLabel(takenAt: string | null): string {
-  if (!takenAt) return "Sem data";
-  return new Date(`${takenAt.slice(0, 10)}T12:00:00Z`).toLocaleDateString("pt-BR", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+/** "6 de setembro de 2026" from the date part of a day or a taken_at; "Sem data" when there is none. */
+export function dayLabel(date: string | null): string {
+  if (!date) return "Sem data";
+  return new Date(`${date.slice(0, 10)}T12:00:00Z`).toLocaleDateString("pt-BR", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
 }

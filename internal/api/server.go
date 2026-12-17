@@ -16,6 +16,7 @@ import (
 	"fotografia/internal/config"
 	"fotografia/internal/events"
 	"fotografia/internal/jobs"
+	"fotografia/internal/library"
 	"fotografia/internal/share"
 	"fotografia/internal/storage"
 	"fotografia/internal/thumbs"
@@ -57,6 +58,9 @@ func New(db *sql.DB, cfg config.Config, bus *events.Bus, log *slog.Logger) *Serv
 	if err := jobs.FailInterrupted(context.Background(), db); err != nil { // a move the last run did not finish
 		log.Error("mark interrupted moves", "err", err)
 	}
+	if err := library.BackfillDays(context.Background(), db); err != nil { // the day of the rows made before the day column
+		log.Error("fill the day of the assets", "err", err)
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Server{Env: env, auth: auth.New(env, httpx.NewRateLimiter(10, 15*time.Minute)), thumbs: svc, ctx: ctx, cancel: cancel,
 		streams: make(chan struct{}, _maxStreams), visits: httpx.NewRateLimiter(1200, time.Minute), lock: &share.Lock{Now: func() time.Time { return env.Now() }}}
@@ -94,6 +98,8 @@ func (s *Server) Routes(spa fs.FS) http.Handler {
 	mux.Handle("GET /api/folders", admin(s.folders))
 	mux.Handle("PATCH /api/folders/{id}", admin(s.setCover))
 	mux.Handle("GET /api/folders/{id}/assets", admin(s.folderAssets))
+	mux.Handle("GET /api/assets", admin(s.allAssets))
+	mux.Handle("GET /api/assets/facets", admin(s.assetFacets))
 	mux.Handle("GET /api/assets/{id}", admin(s.asset))
 	mux.Handle("PATCH /api/assets/{id}", admin(s.setFavorite))
 	mux.Handle("GET /api/assets/{id}/download", admin(s.download))

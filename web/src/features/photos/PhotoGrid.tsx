@@ -6,11 +6,11 @@ export function Thumb({ asset, size = "small", trashed }: { asset: Pick<AssetIte
   return <img src={`/api/assets/${asset.id}/thumb/${size}${trashed ? "?trash=1" : ""}`} alt={asset.name} loading="lazy" decoding="async" />;
 }
 
-/** Photos grouped by the day they were taken, a heading and a grid each. Assets arrive ordered by date. */
+/** Photos grouped by their day (the camera's, else the folder's), a heading and a grid each. Assets arrive ordered by day. */
 export function PhotoGrid({ assets, onOpen }: { assets: AssetItem[]; onOpen: (id: number) => void }) {
   const days: { label: string; items: AssetItem[] }[] = [];
   for (const a of assets) {
-    const label = dayLabel(a.taken_at);
+    const label = dayLabel(a.day);
     const last = days[days.length - 1];
     if (last?.label === label) last.items.push(a);
     else days.push({ label, items: [a] });
