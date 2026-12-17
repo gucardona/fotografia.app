@@ -36,7 +36,7 @@ describe("UploadSheet", () => {
     await userEvent.type(screen.getByLabelText("Local"), "Rio do Rastro");
     await userEvent.click(send);
     expect(await screen.findByText("Já existe")).toBeTruthy();
-    expect(posts[0]).toMatchObject({ name: "a.jpg", size: 10, folder: { year: "2024", event: "2024-05_Serra Catarinense", day: "2024-05-17", place: "Rio do Rastro", sub: "02-Exports" } });
+    expect(posts[0]).toMatchObject({ name: "a.jpg", size: 10, folder: { year: "2024", event: "2024-05_Serra Catarinense", day: "2024-05-17", place: "Rio do Rastro", sub: "2-Exports" } });
   });
 
   it("shows the server's message when a file is refused, and offers to try again", async () => {

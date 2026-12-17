@@ -10,6 +10,7 @@ func TestBuildKey(t *testing.T) {
 	const ev, day = "2026-09_Serra-Catarinense", "2026-09-06"
 	ok := []struct{ name, event, day, place, sub, file, want string }{
 		{"plain", ev, day, "Rio-do-Rastro", "01-Originals", "DSC00123.ARW", "2026/2026-09_Serra-Catarinense/2026-09-06_Rio-do-Rastro/01-Originals/DSC00123.ARW"},
+		{"new layout", ev, day, "Rio", "3-Videos", "C0001.MP4", "2026/2026-09_Serra-Catarinense/2026-09-06_Rio/3-Videos/C0001.MP4"},
 		{"accents and spaces", "2026-09_Serra Catarinense", day, "Praia da Armação", "02-Exports", "Pôr do sol #1.JPG", "2026/2026-09_Serra-Catarinense/2026-09-06_Praia-da-Armacao/02-Exports/Por-do-sol-1.JPG"},
 		{"unknown day", ev, "2026-09-xx", "Criciuma", "", "a.mp4", "2026/2026-09_Serra-Catarinense/2026-09-xx_Criciuma/a.mp4"},
 		{"event only", ev, "", "", "", "a.png", "2026/2026-09_Serra-Catarinense/a.png"},
@@ -70,12 +71,14 @@ func TestCleanFolder(t *testing.T) {
 		"2026/2026-09_Serra/2026-09-06_Rio":                   "2026/2026-09_Serra/2026-09-06_Rio",
 		"2026/2026-09_Serra/2026-09-xx_Rio/02-Exports":        "2026/2026-09_Serra/2026-09-xx_Rio/02-Exports",
 		"2026/2026-09_Serra/01-Originals":                     "2026/2026-09_Serra/01-Originals",
+		"2026/2026-09_Serra/1-Originals":                      "2026/2026-09_Serra/1-Originals",
+		"2026/2026-09_Serra/2026-09-06_Rio/2-Exports":         "2026/2026-09_Serra/2026-09-06_Rio/2-Exports",
 		"2026/2026-09_Serra Catarinense":                      "2026/2026-09_Serra-Catarinense", // sanitized, not refused
 		"2026/2026-09_Praia da Armação/2026-09-06_Pôr do Sol": "2026/2026-09_Praia-da-Armacao/2026-09-06_Por-do-Sol",
 		"2026":                            "", // a year is not movable
 		"":                                "",
 		"2026/2026-09_Serra/../2026-09_X": "",
-		"2026/2026-09_Serra/2026-09-06_Rio/Outra": "", // not one of the two sub folders
+		"2026/2026-09_Serra/2026-09-06_Rio/Outra": "", // not one of the sub folders
 		"2026/2026-09_Serra/2026-13-06_Rio":       "",
 		"2025/2026-09_Serra":                      "", // the year must match the event
 		"2026/2026-09_..":                         "",

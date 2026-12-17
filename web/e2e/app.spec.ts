@@ -295,7 +295,7 @@ test("moves a folder to a new name and the objects follow", async ({ page, reque
 
   // the date in the key is the one the photo's EXIF carries (2024-05), not today's
   const bucket = await (await request.get("http://127.0.0.1:18081/e2e-bucket?list-type=2")).text();
-  expect(bucket).toContain(`2024/2024-05_Movido-${name}/02-Exports/m.jpg`);
+  expect(bucket).toContain(`2024/2024-05_Movido-${name}/2-Exports/m.jpg`);
   expect(bucket).not.toContain(`2024-05_Mover-${name}/`);
 });
 

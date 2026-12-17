@@ -43,7 +43,7 @@ func slug(s string) string {
 
 // BuildKey builds the bucket key <year>/<YYYY-MM>_<Event>/[<YYYY-MM-DD>_<Place>/][<sub>/]<filename> from form fields,
 // never from a raw key. event is "<YYYY-MM>_<name>", day is "<YYYY-MM-DD>" or "<YYYY-MM>-xx" (unknown) or empty for an
-// event without day folders (then place is empty too), sub is "", "01-Originals" or "02-Exports". Names are
+// event without day folders (then place is empty too), sub is "", "1-Originals", "2-Exports", "3-Videos", or the older "01-Originals" or "02-Exports". Names are
 // sanitized (accents folded, spaces as hyphens, "#", "..", directories dropped); a field that cannot be made valid
 // is refused with a *FieldError. The result always starts with the event folder, except an .xmp preset, which goes to _presets/<name> and ignores
 // the folder fields.
@@ -75,7 +75,7 @@ func BuildKey(year, event, day, place, sub, filename string) (string, error) {
 	}
 	switch sub {
 	case "":
-	case "01-Originals", "02-Exports":
+	case "1-Originals", "2-Exports", "3-Videos", "01-Originals", "02-Exports": // the older names stay for the existing folders
 		dir += "/" + sub
 	default:
 		return "", &FieldError{"sub", "Pasta inválida"}
