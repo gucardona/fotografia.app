@@ -63,8 +63,10 @@ func Index(ctx context.Context, store storage.Store, db *sql.DB) (Result, error)
 	var objs []storage.Object
 	listed := map[string]bool{}
 	if err := store.List(ctx, "", func(o storage.Object) error {
-		// a folder placeholder, or the marker B2's web console leaves in an "empty folder", is not a file
-		if !strings.HasSuffix(o.Key, "/") && path.Base(o.Key) != ".bzEmpty" {
+		// a folder placeholder, or the marker B2's web console leaves in an "empty folder", is not a file;
+		// Lightroom/ and Scripts/ hold the PC's catalog backups, presets and scripts, which are not photos
+		if !strings.HasSuffix(o.Key, "/") && path.Base(o.Key) != ".bzEmpty" &&
+			!strings.HasPrefix(o.Key, "Lightroom/") && !strings.HasPrefix(o.Key, "Scripts/") {
 			objs = append(objs, o)
 			listed[o.Key] = true
 		}
