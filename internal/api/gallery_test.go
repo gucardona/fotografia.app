@@ -261,3 +261,134 @@ func TestDownloadWithoutStorageIs503(t *testing.T) {
 		t.Errorf("status %d, want 503", got)
 	}
 }
+
+func TestAPairListsAsItsEditWithTheRAWsMarksAndTheRAWOnlyInOriginals(t *testing.T) {
+	app, c := libApp(t, nil)
+	seedPair(t, app)
+	ev := folderItems(t, c, 2)
+	if _, ok := ev[10]; ok {
+		t.Error("the event lists the paired RAW 10")
+	}
+	if e, ok := ev[11]; !ok || e.RawID == nil || *e.RawID != 10 || e.Edited || e.Rating == nil || *e.Rating != 5 || e.Label == nil || *e.Label != "Vermelho" {
+		t.Errorf("edit = %+v, want raw_id 10 with the RAW's 5 stars and Vermelho", e)
+	}
+	orig := folderItems(t, c, 6)
+	if r := orig[10]; len(orig) != 1 || !r.Edited || r.RawID != nil {
+		t.Errorf("1-Originals = %+v, want only the RAW, edited", orig)
+	}
+	var edit, raw pairItem
+	c.Do("GET", "/api/assets/11", nil, 200, &edit)
+	if edit.RawID == nil || *edit.RawID != 10 || edit.Edited || edit.Rating == nil || *edit.Rating != 5 {
+		t.Errorf("edit detail = %+v", edit)
+	}
+	c.Do("GET", "/api/assets/10", nil, 200, &raw)
+	if !raw.Edited || raw.RawID != nil {
+		t.Errorf("RAW detail = %+v", raw)
+	}
+}
+
+func TestFavoriteOnEitherMemberOfAPairSetsBoth(t *testing.T) {
+	app, c := libApp(t, nil)
+	seedPair(t, app)
+	favs := func() int {
+		return apitest.CountRows(t, app, `SELECT COUNT(*) FROM assets WHERE id IN (10, 11) AND favorite = 1`)
+	}
+	if _, err := app.Server().DB.Exec(`UPDATE assets SET favorite = 1 WHERE id IN (10, 11)`); err != nil {
+		t.Fatal(err)
+	}
+	var d pairItem
+	c.Do("PATCH", "/api/assets/11", map[string]any{"favorite": false}, 200, &d)
+	if d.Favorite || favs() != 0 {
+		t.Errorf("unfavorite the edit: answer %+v, %d favorites left, want none", d, favs())
+	}
+	c.Do("PATCH", "/api/assets/10", map[string]any{"favorite": true}, 200, &d)
+	if !d.Favorite || favs() != 2 {
+		t.Errorf("favorite the RAW: answer %+v, %d favorites, want 2", d, favs())
+	}
+}
+
+func TestFolderCountsCountAPairOnceWhereBothAreUnderTheFolder(t *testing.T) {
+	app := apitest.New(t)
+	c := app.AddAdmin()
+	if _, err := app.Server().DB.Exec(`INSERT INTO folders (id, parent_id, name, path) VALUES (1, NULL, '2026', '2026'),
+			(2, 1, '2026-09_Serra', '2026/2026-09_Serra'), (3, 2, '2026-09-06_Rio', '2026/2026-09_Serra/2026-09-06_Rio'),
+			(4, 3, '1-Originals', '2026/2026-09_Serra/2026-09-06_Rio/1-Originals'), (5, 3, '2-Exports', '2026/2026-09_Serra/2026-09-06_Rio/2-Exports'),
+			(6, 1, '2026-10_Lago', '2026/2026-10_Lago'), (7, 6, '1-Originals', '2026/2026-10_Lago/1-Originals'), (8, 6, '2-Exports', '2026/2026-10_Lago/2-Exports');
+		INSERT INTO assets (id, folder_id, key, kind, sha256, size, etag) VALUES
+			(1, 4, 'a.ARW', 'photo', 'h1', 1, 'e'), (2, 4, 'b.ARW', 'photo', 'h2', 1, 'e'), (3, 5, 'a.jpg', 'photo', 'h3', 1, 'e'),
+			(4, 7, 'c.ARW', 'photo', 'h4', 1, 'e'), (5, 8, 'c.jpg', 'photo', 'h5', 1, 'e');
+		UPDATE assets SET edit_id = 3 WHERE id = 1; UPDATE assets SET edit_id = 5 WHERE id = 4`); err != nil {
+		t.Fatal(err)
+	}
+	var tree []*node
+	c.Do("GET", "/api/folders", nil, 200, &tree)
+	got := map[int64]int{}
+	var walk func(ns []*node)
+	walk = func(ns []*node) {
+		for _, n := range ns {
+			got[n.ID] = n.Count
+			walk(n.Children)
+		}
+	}
+	walk(tree)
+	want := map[int64]int{1: 3, 2: 2, 3: 2, 4: 2, 5: 1, 6: 1, 7: 1, 8: 1}
+	if len(got) != len(want) {
+		t.Fatalf("counts = %v, want %v", got, want)
+	}
+	for id, n := range want {
+		if got[id] != n {
+			t.Errorf("counts = %v, want %v", got, want)
+			break
+		}
+	}
+}
+
+func TestARAWWhoseEditLeftListsAgainBeforeTheLinksAreRebuilt(t *testing.T) {
+	for name, gone := range map[string]string{
+		"hidden":  `UPDATE assets SET hidden = 1 WHERE id = 11`,
+		"deleted": `UPDATE assets SET deleted_at = '2026-01-01T00:00:00Z' WHERE id = 11`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			app, c := libApp(t, nil)
+			seedPair(t, app)
+			if _, err := app.Server().DB.Exec(gone); err != nil {
+				t.Fatal(err)
+			}
+			if r, ok := folderItems(t, c, 2)[10]; !ok || r.Edited {
+				t.Errorf("event RAW 10 = %+v, listed %v; want it listed and not edited, as its edit left", r, ok)
+			}
+			var pg struct{ Assets []pairItem }
+			c.Do("GET", "/api/assets", nil, 200, &pg)
+			found := false
+			for _, a := range pg.Assets {
+				found = found || a.ID == 10
+			}
+			if !found {
+				t.Error("/api/assets leaves out the RAW 10 though its edit left")
+			}
+		})
+	}
+}
+
+func TestATrashedRAWIsNotOfferedByItsEdit(t *testing.T) {
+	app, c := libApp(t, nil)
+	seedPair(t, app)
+	if _, err := app.Server().DB.Exec(`UPDATE assets SET deleted_at = '2026-01-01T00:00:00Z', favorite = 1 WHERE id = 10`); err != nil {
+		t.Fatal(err)
+	}
+	if e := folderItems(t, c, 2)[11]; e.RawID != nil || e.Favorite || e.Rating != nil || e.Label != nil {
+		t.Errorf("edit = %+v, want no raw_id and none of the trashed RAW's marks", e)
+	}
+}
+
+func TestFavoriteOnATrashedAssetChangesNothing(t *testing.T) {
+	app, c := libApp(t, nil)
+	seedPair(t, app)
+	if _, err := app.Server().DB.Exec(`UPDATE assets SET deleted_at = '2026-01-01T00:00:00Z' WHERE id = 10`); err != nil {
+		t.Fatal(err)
+	}
+	c.Do("PATCH", "/api/assets/10", map[string]any{"favorite": true}, 404, nil)
+	if n := apitest.CountRows(t, app, `SELECT COUNT(*) FROM assets WHERE favorite = 1`); n != 0 {
+		t.Errorf("%d favorites after a PATCH on a trashed RAW, want 0", n)
+	}
+}

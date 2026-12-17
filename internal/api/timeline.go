@@ -29,7 +29,7 @@ const _dayKey = `COALESCE(a.day, '')`
 func (s *Server) allAssets(w http.ResponseWriter, r *http.Request) error {
 	q := r.URL.Query()
 	bad := httpx.FieldErrors{}
-	where, args := []string{_visible}, []any{}
+	where, args := []string{_visible, "NOT " + _editLive}, []any{} // a paired RAW shows as its edit
 	for _, f := range []struct{ name, op string }{{"from", ">="}, {"to", "<="}} {
 		if v := q.Get(f.name); v != "" {
 			if _, err := time.Parse(time.DateOnly, v); err != nil {
@@ -52,7 +52,7 @@ func (s *Server) allAssets(w http.ResponseWriter, r *http.Request) error {
 	switch q.Get("favorite") {
 	case "", "0":
 	case "1":
-		where = append(where, "a.favorite = 1")
+		where = append(where, _favorite)
 	default:
 		bad.Add("favorite", "Use 1 para só as favoritas")
 	}
@@ -66,11 +66,11 @@ func (s *Server) allAssets(w http.ResponseWriter, r *http.Request) error {
 		if n, err := strconv.Atoi(v); err != nil || n < 1 || n > 5 {
 			bad.Add("rating_min", "Escolha de 1 a 5 estrelas")
 		} else {
-			where, args = append(where, "a.rating >= ?"), append(args, n)
+			where, args = append(where, _rating+" >= ?"), append(args, n)
 		}
 	}
 	if v := q.Get("label"); v != "" {
-		where, args = append(where, "a.label = ?"), append(args, v)
+		where, args = append(where, _label+" = ?"), append(args, v)
 	}
 	if err := bad.Err(); err != nil {
 		return err
@@ -114,9 +114,9 @@ type facet struct {
 	Count int    `json:"count"`
 }
 
-// facets counts the non-empty values of expr over the visible assets, by name.
+// facets counts the non-empty values of expr over the visible assets, a pair once, by name.
 func (s *Server) facets(r *http.Request, expr string) ([]facet, error) {
-	rows, err := s.DB.QueryContext(r.Context(), `SELECT v, COUNT(*) FROM (SELECT `+expr+` v FROM assets a WHERE `+_visible+`) WHERE v != '' GROUP BY v ORDER BY v`) //nolint:gosec // expr is one of the package's constants
+	rows, err := s.DB.QueryContext(r.Context(), `SELECT v, COUNT(*) FROM (SELECT `+expr+` v FROM assets a WHERE `+_visible+` AND NOT `+_editLive+`) WHERE v != '' GROUP BY v ORDER BY v`) //nolint:gosec // expr is one of the package's constants
 	if err != nil {
 		return nil, err
 	}
@@ -142,7 +142,7 @@ func (s *Server) assetFacets(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	labels, err := s.facets(r, `COALESCE(a.label, '')`)
+	labels, err := s.facets(r, `COALESCE(`+_label+`, '')`)
 	if err != nil {
 		return err
 	}

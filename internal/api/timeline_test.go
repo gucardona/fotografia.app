@@ -222,3 +222,35 @@ func TestAllAssetsCarryAndFilterByRatingAndLabel(t *testing.T) {
 		t.Errorf("detail = %+v", d)
 	}
 }
+
+func TestAllAssetsShowAPairOnceWithTheRAWsMarks(t *testing.T) {
+	c := timeline(t)
+	seedPair(t, c.App())
+	if _, err := c.App().Server().DB.Exec(`UPDATE assets SET favorite = 1 WHERE id = 10`); err != nil {
+		t.Fatal(err)
+	}
+	for q, want := range map[string]string{"": "[4 11 3 2 1]", "favorite=1": "[11 2]", "rating_min=5": "[11]", "label=Vermelho": "[11]"} {
+		var pg tlPage
+		c.Do("GET", "/api/assets?"+q, nil, 200, &pg)
+		if got := idsOf(pg); got != want {
+			t.Errorf("?%s = %s, want %s", q, got, want)
+		}
+	}
+	var f struct {
+		Labels []struct {
+			Value string
+			Count int
+		}
+	}
+	c.Do("GET", "/api/assets/facets", nil, 200, &f)
+	if fmt.Sprint(f.Labels) != "[{Vermelho 1}]" {
+		t.Errorf("labels = %+v, want the pair counted once, by the RAW's label", f.Labels)
+	}
+	if _, err := c.App().Server().DB.Exec(`UPDATE assets SET label = 'Azul' WHERE id = 11`); err != nil {
+		t.Fatal(err)
+	}
+	c.Do("GET", "/api/assets/facets", nil, 200, &f)
+	if fmt.Sprint(f.Labels) != "[{Azul 1}]" {
+		t.Errorf("labels = %+v, want only the edit's own label", f.Labels)
+	}
+}

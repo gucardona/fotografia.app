@@ -61,6 +61,52 @@ test("a photo taller than the window fits in the viewer", async ({ page }) => {
   expect((await photo.boundingBox())?.height).toBeLessThanOrEqual(300);
 });
 
+test("an edited photo shows once with RAW, switches to its RAW, and the RAW is marked in 1-Originals", async ({ page }) => {
+  await signIn(page);
+  await page.getByRole("link", { name: /Serra Catarinense/ }).click();
+  const tile = page.getByRole("button", { name: /^Abrir rio-03/ });
+  await expect(tile).toHaveCount(1);
+  await expect(tile.getByText("RAW")).toBeVisible();
+  await tile.click();
+  const viewer = page.getByRole("dialog", { name: "rio-03.jpg" });
+  const mode = viewer.getByRole("group", { name: "Versão" });
+  await expect(mode.getByRole("button", { name: "Editada", pressed: true })).toBeVisible();
+  await mode.getByRole("button", { name: "RAW" }).click();
+  await expect(viewer.getByRole("img", { name: "rio-03.ARW" })).toHaveAttribute("src", "/api/assets/4/thumb/large");
+  await expect(viewer.getByRole("link", { name: "Baixar original" })).toHaveAttribute("href", "/api/assets/4/download");
+  await viewer.getByRole("button", { name: "Próxima foto" }).click();
+  await expect(page.getByRole("dialog", { name: "rio-01.jpg" }).getByRole("group", { name: "Versão" })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(page).not.toHaveURL(/foto=/); // closing goes Back: let it land before the next page
+
+  await page.goto("/pasta/4");
+  const raw = page.getByRole("button", { name: "Abrir rio-03.ARW, editada" });
+  await expect(raw.getByText("Editada")).toBeVisible();
+});
+
+test("compares the edit with its RAW by dragging the line, and a click on the photo stays out of full screen", async ({ page }) => {
+  await signIn(page);
+  await page.getByRole("link", { name: /Serra Catarinense/ }).click();
+  await page.getByRole("button", { name: /^Abrir rio-03/ }).click();
+  const viewer = page.getByRole("dialog", { name: "rio-03.jpg" });
+  await viewer.getByRole("group", { name: "Versão" }).getByRole("button", { name: "Comparar" }).click();
+  const range = viewer.getByRole("slider", { name: "Posição da comparação" });
+  await expect(range).toHaveValue("50");
+  const box = await viewer.locator(".viewer-stage").boundingBox();
+  if (!box) throw new Error("no stage");
+  const y = box.y + box.height * 0.75; // under the switch, clear of the side buttons
+  await page.mouse.move(box.x + box.width / 2, y);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.25, y, { steps: 8 });
+  await page.mouse.up();
+  await expect.poll(async () => Number(await range.inputValue())).toBeGreaterThanOrEqual(22);
+  expect(Number(await range.inputValue())).toBeLessThanOrEqual(28);
+  await viewer.getByRole("img", { name: "rio-03.jpg", exact: true }).click();
+  await expect(viewer.getByRole("button", { name: "Tela cheia", pressed: false })).toBeVisible();
+  await expect(viewer).not.toHaveClass(/immersive/);
+  expect(await page.evaluate(() => document.fullscreenElement)).toBeNull();
+});
+
 test("the page behind the viewer does not scroll, so it shows no scrollbar", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 300 }); // the folder page is taller than this
   await signIn(page);

@@ -564,3 +564,27 @@ func TestMoveFolderUpdatesTheDayFromTheNewKey(t *testing.T) {
 		t.Errorf("days after the move = %q and %q, want 2026-09-09 and 2025-01-02", a, b)
 	}
 }
+
+func TestMovingTheExportToAnotherEventUnpairsTheRAW(t *testing.T) {
+	_, st, d := setup(t)
+	a := id(t, d, _day1+"a.jpg")
+	exec(t, d, `INSERT INTO assets (id, folder_id, key, kind, sha256, size, etag) SELECT 100, id, ?, 'photo', 'raw', 1, 'e' FROM folders WHERE path = ?`,
+		_day2+"a.ARW", strings.TrimSuffix(_day2, "/"))
+	if err := library.LinkPairs(context.Background(), d); err != nil {
+		t.Fatal(err)
+	}
+	if count(t, d, `SELECT COUNT(*) FROM assets WHERE id = 100 AND edit_id = ?`, a) != 1 {
+		t.Fatal("the RAW is not linked to its export before the move")
+	}
+	job, err := jobs.StartMove(context.Background(), d, serraID(t, d, "2026/2026-09_Serra/2026-09-06_Rio"), "2026/2026-10_Mar/2026-10-06_Rio")
+	if err != nil {
+		t.Fatal(err)
+	}
+	jobs.RunMove(context.Background(), st, d, job)
+	if count(t, d, `SELECT COUNT(*) FROM move_jobs WHERE id = ? AND status = 'done'`, job) != 1 {
+		t.Fatal("the move did not finish")
+	}
+	if n := count(t, d, `SELECT COUNT(*) FROM assets WHERE id = 100 AND edit_id IS NOT NULL`); n != 0 {
+		t.Error("the RAW is still linked to an export moved to another event")
+	}
+}

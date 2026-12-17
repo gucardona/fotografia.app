@@ -9,9 +9,14 @@ import { dayLabel, prettyFolder } from "../../lib/format";
 import { ListGroup, ListRow } from "../../ui/ListGroup";
 import { Sheet } from "../../ui/Sheet";
 import { ConfirmButton } from "../../ui/ConfirmButton";
+import { Segmented } from "../../ui/Segmented";
 import { ToastView, useToast } from "../../ui/Toast";
 import { ShareButton } from "./ShareSheet";
+import { Compare } from "./Compare";
 import { Thumb } from "./PhotoGrid";
+
+/** Which member of an edited/RAW pair the viewer shows ("compare" shows both). */
+export type Mode = "edit" | "raw" | "compare";
 
 /**
  * A photo at full size in a modal dialog (focus trap, Esc, and focus back to the thumbnail it came from, all native):
@@ -31,6 +36,7 @@ export function Viewer({ assets, loaded, id, onSelect, onClose, onMore }: {
   const stage = useRef<HTMLDivElement>(null);
   const closed = useRef(false); // Chromium can report the close of a dialog that holds another dialog twice; going Back twice would leave the folder
   const [albumsOpen, setAlbumsOpen] = useState(false);
+  const [mode, setMode] = useState<Mode>("edit");
   const i = assets.findIndex((a) => a.id === id);
   const item = assets[i];
   const prev = assets[i - 1];
@@ -41,6 +47,13 @@ export function Viewer({ assets, loaded, id, onSelect, onClose, onMore }: {
   const missing = isError || (loaded && i === -1);
   const photo = !missing && (item?.kind ?? d?.kind) !== "video";
   const fs = useFullscreen(stage, photo && !albumsOpen);
+  const rawId = item?.raw_id ?? d?.raw_id ?? null;
+  const shownId = mode === "raw" && rawId ? rawId : id;
+  const { data: shown } = useAsset(shownId);
+  const comparing = !missing && !!rawId && mode === "compare";
+  const known = !!(item ?? d);
+  // the mode carries over to the next photo only when it has a RAW too
+  useEffect(() => { if (known && !rawId && mode !== "edit") setMode("edit"); }, [known, rawId, mode]);
 
   useEffect(() => {
     const dlg = ref.current;
@@ -54,6 +67,7 @@ export function Viewer({ assets, loaded, id, onSelect, onClose, onMore }: {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.altKey || e.metaKey || e.ctrlKey || e.shiftKey || albumsOpen) return; // browser shortcuts, and the album sheet's own keys
+      if (e.target instanceof HTMLInputElement && e.target.type === "range") return; // the compare line's own arrows
       if (e.key === "ArrowLeft" && prev) onSelect(prev.id);
       if (e.key === "ArrowRight" && next) onSelect(next.id);
     };
@@ -64,7 +78,8 @@ export function Viewer({ assets, loaded, id, onSelect, onClose, onMore }: {
   // the photo goes to the trash; the viewer moves on to the neighbour (or closes) and the toast can bring it back
   const trashed = (gone: number) => {
     const to = next ?? prev;
-    if (to) onSelect(to.id);
+    if (gone !== id) setMode("edit"); // the RAW went: the edit stays on screen
+    else if (to) onSelect(to.id);
     else ref.current?.close();
     toast("Foto excluída", { action: { label: "Desfazer", run: () => void api.post(`/assets/${gone}/restore`).then(() => qc.invalidateQueries(), (e) => toast(errorMessage(e))) } });
     void qc.invalidateQueries();
@@ -73,17 +88,18 @@ export function Viewer({ assets, loaded, id, onSelect, onClose, onMore }: {
   return (
     <dialog ref={ref} className={fs.immersive ? "viewer immersive" : "viewer"} aria-label={item?.name ?? d?.name ?? "Foto"} onCancel={fs.onCancel} onClose={() => { if (!closed.current) { closed.current = true; onClose(); } }}>
       {/* biome-ignore lint/a11y/useKeyWithClickEvents lint/a11y/noStaticElementInteractions: a mouse and touch shortcut; the button and the f key do the same */}
-      <div ref={stage} className={photo ? "viewer-stage tappable" : "viewer-stage"} onClick={photo ? fs.onPhotoClick : undefined}>
+      <div ref={stage} className={photo && !comparing ? "viewer-stage tappable" : "viewer-stage"} onClick={photo && !comparing ? fs.onPhotoClick : undefined}>
         <button type="button" className="icon-btn viewer-close" aria-label="Fechar" onClick={() => ref.current?.close()}>✕</button>
         {photo && <button type="button" className="icon-btn viewer-full" aria-label={fs.on ? "Sair da tela cheia" : "Tela cheia"} aria-pressed={fs.on} onClick={fs.toggle}>⛶</button>}
         {i >= 0 && <button type="button" className="icon-btn viewer-nav prev" aria-label="Foto anterior" disabled={!prev} onClick={() => prev && onSelect(prev.id)}>‹</button>}
-        {missing ? <p className="viewer-error" role="alert">Esta foto não está mais disponível.</p> : <Thumb asset={{ id, name: item?.name ?? d?.name ?? "" }} size="large" />}
+        {!missing && rawId && <div className="viewer-mode"><Segmented label="Versão" value={mode} onChange={setMode} options={[{ value: "edit", label: "Editada" }, { value: "raw", label: "RAW" }, { value: "compare", label: "Comparar" }]} /></div>}
+        {missing ? <p className="viewer-error" role="alert">Esta foto não está mais disponível.</p> : comparing ? <Compare rawSrc={`/api/assets/${rawId}/thumb/large`} editSrc={`/api/assets/${id}/thumb/large`} name={item?.name ?? d?.name ?? ""} /> : <Thumb asset={{ id: shownId, name: (shownId === id ? item?.name ?? d?.name : shown?.name ?? `${item?.name ?? d?.name ?? ""} (RAW)`) ?? "" }} size="large" />}
         {i >= 0 && <button type="button" className="icon-btn viewer-nav next" aria-label="Próxima foto" disabled={!next} onClick={() => next && onSelect(next.id)}>›</button>}
       </div>
       <div className="viewer-panel">
-        {!missing && (d ? <Panel d={d} onAlbums={() => setAlbumsOpen(true)} onTrashed={trashed} /> : <div className="skeleton" />)}
+        {!missing && (shown ? <Panel d={shown} pair={shownId === id ? rawId : id} onAlbums={() => setAlbumsOpen(true)} onTrashed={trashed} /> : <div className="skeleton" />)}
       </div>
-      <AlbumSheet open={albumsOpen} onClose={() => setAlbumsOpen(false)} assetId={id} />
+      <AlbumSheet open={albumsOpen} onClose={() => setAlbumsOpen(false)} assetId={shownId} />
       <ToastView />
     </dialog>
   );
@@ -95,12 +111,14 @@ const _labelColors: Record<string, string> = {
   azul: "#3E63DD", blue: "#3E63DD", roxo: "#8E4EC6", purple: "#8E4EC6",
 };
 
-/** Favorite, download, albums, the two-step delete and the camera data of one asset. */
-function Panel({ d, onAlbums, onTrashed }: { d: AssetDetail; onAlbums: () => void; onTrashed: (id: number) => void }) {
+/** Favorite, download, albums, the two-step delete and the camera data of one asset; `pair`, the other member of its pair, shares the favorite. */
+function Panel({ d, pair, onAlbums, onTrashed }: { d: AssetDetail; pair: number | null; onAlbums: () => void; onTrashed: (id: number) => void }) {
   const qc = useQueryClient();
   const { run, error } = useAction();
   const toggle = () => run(async () => {
-    qc.setQueryData(["asset", d.id], await api.patch<AssetDetail>(`/assets/${d.id}`, { favorite: !d.favorite }));
+    const res = await api.patch<AssetDetail>(`/assets/${d.id}`, { favorite: !d.favorite });
+    qc.setQueryData(["asset", d.id], res);
+    if (pair) qc.setQueryData<AssetDetail>(["asset", pair], (o) => o && { ...o, favorite: res.favorite });
     void qc.invalidateQueries({ queryKey: ["folder-assets"] });
     void qc.invalidateQueries({ queryKey: ["album-assets"] });
   });

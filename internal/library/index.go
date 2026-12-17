@@ -199,7 +199,10 @@ func Index(ctx context.Context, store storage.Store, db *sql.DB, onRead func(Rea
 			}
 		}
 	}
-	return res, LinkSidecars(ctx, db)
+	if err := LinkSidecars(ctx, db); err != nil {
+		return res, err
+	}
+	return res, LinkPairs(ctx, db)
 }
 
 // skip is what the index remembers of a duplicate it did not record as an asset.

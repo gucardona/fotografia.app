@@ -121,8 +121,8 @@ func TestOpenCreatesTheBaseline(t *testing.T) {
 	if got := strings.Join(tables, ","); got != "album_assets,albums,assets,folders,move_jobs,purged,sessions,settings,shares,skipped,uploads,users" {
 		t.Errorf("tables = %s, want album_assets,albums,assets,folders,move_jobs,purged,sessions,settings,shares,skipped,uploads,users", got)
 	}
-	if v := count(t, d, `PRAGMA user_version`); v != 9 || v != latestVersion() {
-		t.Errorf("user_version = %d, want 9 (the baseline plus the library, albums, uploads, move_jobs, shares, settings, asset day and ratings migrations)", v)
+	if v := count(t, d, `PRAGMA user_version`); v != 10 || v != latestVersion() {
+		t.Errorf("user_version = %d, want 10 (the baseline plus the library, albums, uploads, move_jobs, shares, settings, asset day, ratings and pairs migrations)", v)
 	}
 }
 
@@ -145,7 +145,7 @@ func TestOpenIsIdempotent(t *testing.T) {
 }
 
 func TestOpenRefusesUnknownVersions(t *testing.T) {
-	for _, v := range []int{10, 11} { // newer than this binary knows
+	for _, v := range []int{11, 12} { // newer than this binary knows
 		path := filepath.Join(testutil.TempDir(t), "t.db")
 		raw, err := sql.Open("sqlite", path)
 		if err != nil {
@@ -369,7 +369,7 @@ func TestRatingsMigrationReKindsSidecarsAndRollsBack(t *testing.T) {
 	mustExec(t, d, `INSERT INTO folders (id, name, path) VALUES (1, 'x', 'x')`)
 	mustExec(t, d, `INSERT INTO assets (id, folder_id, key, kind, sha256, size, etag) VALUES
 		(1, 1, '2026/2026-09_Serra/DSC1.xmp', 'preset', 'h1', 1, 'e'), (2, 1, '_presets/a_b.xmp', 'preset', 'h2', 1, 'e')`)
-	mustExec(t, d, `ALTER TABLE assets DROP COLUMN rating; ALTER TABLE assets DROP COLUMN label; PRAGMA user_version = 8;`) // the rollback the header documents
+	mustExec(t, d, `DROP INDEX assets_edit_id; ALTER TABLE assets DROP COLUMN edit_id; ALTER TABLE assets DROP COLUMN rating; ALTER TABLE assets DROP COLUMN label; PRAGMA user_version = 8;`) // the rollback the header documents
 	if err := d.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -382,5 +382,25 @@ func TestRatingsMigrationReKindsSidecarsAndRollsBack(t *testing.T) {
 	}
 	if count(t, d, `SELECT COUNT(*) FROM assets WHERE rating IS NULL AND label IS NULL`) != 2 {
 		t.Error("rating and label start NULL")
+	}
+}
+
+// The rollback the 0010 header documents leaves the version 9 tables, and the migration runs again over it.
+func TestPairsMigrationRollsBack(t *testing.T) {
+	path := filepath.Join(testutil.TempDir(t), "t.db")
+	d, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, d, `DROP INDEX assets_edit_id; ALTER TABLE assets DROP COLUMN edit_id; PRAGMA user_version = 9;`)
+	if err := d.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if d, err = Open(path); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = d.Close() })
+	if count(t, d, `SELECT COUNT(*) FROM pragma_table_info('assets') WHERE name = 'edit_id'`) != 1 {
+		t.Error("the migration should add edit_id again")
 	}
 }

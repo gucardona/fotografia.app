@@ -214,3 +214,20 @@ func TestIndexAndFolderMoveExcludeEachOther(t *testing.T) {
 	}
 	c.Index()
 }
+
+func TestTrashingAnEditBringsItsRAWBackUntilItIsRestored(t *testing.T) {
+	app, c := libApp(t, nil)
+	seedPair(t, app)
+	c.Do("DELETE", "/api/assets/11", nil, 204, nil)
+	if _, ok := folderItems(t, c, 2)[10]; !ok {
+		t.Error("the event does not list the RAW 10 after its edit went to the trash")
+	}
+	c.Do("POST", "/api/assets/11/restore", nil, 204, nil)
+	ev := folderItems(t, c, 2)
+	if _, edit := ev[11]; !edit {
+		t.Errorf("after the restore the event lists %v, want the edit", ev)
+	}
+	if _, raw := ev[10]; raw {
+		t.Errorf("after the restore the event lists %v, want the RAW hidden again", ev)
+	}
+}

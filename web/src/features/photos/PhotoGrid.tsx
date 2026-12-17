@@ -23,10 +23,11 @@ export function PhotoGrid({ assets, onOpen }: { assets: AssetItem[]; onOpen: (id
           <ul className="tiles" aria-labelledby={`day-${n}`}>
             {d.items.map((a) => (
               <li key={a.id}>
-                <button type="button" className="tile" aria-label={`Abrir ${a.name}${a.favorite ? ", favorita" : ""}${a.rating ? `, ${a.rating} ${a.rating === 1 ? "estrela" : "estrelas"}` : ""}${a.kind === "video" ? ", vídeo" : ""}`} onClick={() => onOpen(a.id)}>
+                <button type="button" className="tile" aria-label={`Abrir ${a.name}${a.favorite ? ", favorita" : ""}${a.rating ? `, ${a.rating} ${a.rating === 1 ? "estrela" : "estrelas"}` : ""}${a.kind === "video" ? ", vídeo" : ""}${a.edited ? ", editada" : ""}`} onClick={() => onOpen(a.id)}>
                   <Thumb asset={a} />
                   {(a.favorite || a.kind === "video") && <span className="tile-mark" aria-hidden="true">{a.favorite ? "♥" : ""}{a.kind === "video" ? "▶" : ""}</span>}
                   {!!a.rating && <span className="tile-stars" aria-hidden="true">★{a.rating}</span>}
+                  {(a.raw_id || a.edited) && <span className="tile-pair" aria-hidden="true">{a.raw_id ? "RAW" : "Editada"}</span>}
                 </button>
               </li>
             ))}

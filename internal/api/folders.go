@@ -152,6 +152,33 @@ func (s *Server) folders(w http.ResponseWriter, r *http.Request) error {
 			tree = append(tree, n)
 		}
 	}
+	// a folder page shows a pair once, so a folder holding both members counts them once; the drop decisions above stay on the raw counts
+	pairs, err := s.DB.QueryContext(r.Context(), `SELECT a.folder_id, e.folder_id FROM assets a JOIN assets e ON e.id = a.edit_id
+		WHERE `+_visible+` AND e.id IN (SELECT a.id FROM assets a WHERE `+_visible+`)`)
+	if err != nil {
+		return err
+	}
+	defer pairs.Close() //nolint:errcheck // read-only
+	for pairs.Next() {
+		var rawF, editF int64
+		if err := pairs.Scan(&rawF, &editF); err != nil {
+			return err
+		}
+		above := map[int64]bool{}
+		for f := editF; nodes[f] != nil; f = parent[f] {
+			above[f] = true
+		}
+		f := rawF
+		for nodes[f] != nil && !above[f] {
+			f = parent[f]
+		}
+		for ; nodes[f] != nil; f = parent[f] {
+			nodes[f].Count--
+		}
+	}
+	if err := pairs.Err(); err != nil {
+		return err
+	}
 	httpx.WriteJSON(w, http.StatusOK, tree)
 	return nil
 }

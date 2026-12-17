@@ -280,6 +280,9 @@ func RunMove(ctx context.Context, store storage.Store, db *sql.DB, jobID int64) 
 		finish("failed", err.Error())
 		return
 	}
+	if err := library.LinkPairs(ctx, db); err != nil { // the keys changed; the next index run relinks if this fails
+		slog.ErrorContext(ctx, "move: link the RAW pairs", "job", jobID, "err", err)
+	}
 	finish("done", "")
 }
 
