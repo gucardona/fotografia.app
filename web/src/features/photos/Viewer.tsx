@@ -73,7 +73,7 @@ export function Viewer({ assets, loaded, id, onSelect, onClose, onMore }: {
   return (
     <dialog ref={ref} className={fs.immersive ? "viewer immersive" : "viewer"} aria-label={item?.name ?? d?.name ?? "Foto"} onCancel={fs.onCancel} onClose={() => { if (!closed.current) { closed.current = true; onClose(); } }}>
       {/* biome-ignore lint/a11y/useKeyWithClickEvents lint/a11y/noStaticElementInteractions: a mouse and touch shortcut; the button and the f key do the same */}
-      <div ref={stage} className="viewer-stage" onClick={photo ? fs.onPhotoClick : undefined}>
+      <div ref={stage} className={photo ? "viewer-stage tappable" : "viewer-stage"} onClick={photo ? fs.onPhotoClick : undefined}>
         <button type="button" className="icon-btn viewer-close" aria-label="Fechar" onClick={() => ref.current?.close()}>✕</button>
         {photo && <button type="button" className="icon-btn viewer-full" aria-label={fs.on ? "Sair da tela cheia" : "Tela cheia"} aria-pressed={fs.on} onClick={fs.toggle}>⛶</button>}
         {i >= 0 && <button type="button" className="icon-btn viewer-nav prev" aria-label="Foto anterior" disabled={!prev} onClick={() => prev && onSelect(prev.id)}>‹</button>}
