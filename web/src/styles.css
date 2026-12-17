@@ -181,6 +181,7 @@ a.list-row { text-decoration: none; }
 /* the viewer: a dark stage with the photo, and the panel under it (beside it on a desktop) */
 dialog.viewer { border: 0; padding: 0; margin: 0; inset: 0; width: 100vw; max-width: none; height: 100vh; height: 100dvh; max-height: none; overflow: auto; background: var(--paper); color: var(--ink); }
 dialog.viewer::backdrop { background: var(--scrim); }
+html:has(dialog.viewer[open]) { overflow: hidden; } /* the page behind the viewer: no scrollbar of its own */
 @media (max-width: 899px) { dialog.viewer .toast-region { top: auto; bottom: calc(16px + env(safe-area-inset-bottom)); } } /* the top holds the close button */
 .viewer-stage { position: relative; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; height: 62vh; height: 62dvh; background: #0F1113; } /* minmax(0, …): the photo's max-height: 100% needs a definite cell, else a tall photo overflows */
 .viewer-stage > img { max-width: 100%; max-height: 100%; object-fit: contain; }
