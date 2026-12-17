@@ -8,7 +8,7 @@ O desenho está em [docs/superpowers/specs/2026-12-14-fotografia-design.md](docs
 
 ## Situação
 
-Esqueleto funcional: entrar como o único admin, uma Galeria vazia com os quatro destinos (Galeria, Álbuns, Links, Lixeira), Ajustes pelo avatar e `GET /healthz`. Envio de fotos, álbuns, links e a lixeira vêm nas próximas tarefas.
+Esqueleto funcional: entrar como o único admin, uma Galeria vazia com os cinco destinos (Galeria, Fotos, Álbuns, Links, Lixeira), Ajustes pelo avatar e `GET /healthz`. Envio de fotos, álbuns, links e a lixeira vêm nas próximas tarefas. Fotos é todas as fotos numa linha do tempo por dia, com filtros (datas, câmera, lente, tipo, favoritas) guardados na URL.
 
 ## Stack
 

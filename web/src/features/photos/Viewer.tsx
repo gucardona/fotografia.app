@@ -88,6 +88,12 @@ export function Viewer({ assets, loaded, id, onSelect, onClose, onMore }: {
   );
 }
 
+/** Dot colors of Lightroom's color labels, by name in pt-BR and English; any other name shows its text only. */
+const _labelColors: Record<string, string> = {
+  vermelho: "#E5484D", red: "#E5484D", amarelo: "#F5C400", yellow: "#F5C400", verde: "#30A46C", green: "#30A46C",
+  azul: "#3E63DD", blue: "#3E63DD", roxo: "#8E4EC6", purple: "#8E4EC6",
+};
+
 /** Favorite, download, albums, the two-step delete and the camera data of one asset. */
 function Panel({ d, onAlbums, onTrashed }: { d: AssetDetail; onAlbums: () => void; onTrashed: (id: number) => void }) {
   const qc = useQueryClient();
@@ -119,6 +125,8 @@ function Panel({ d, onAlbums, onTrashed }: { d: AssetDetail; onAlbums: () => voi
         {d.camera && <ListRow label="Câmera" value={d.camera} />}
         {d.lens && <ListRow label="Lente" value={d.lens} />}
         {!!d.width && !!d.height && <ListRow label="Dimensões" value={`${d.width} × ${d.height}`} />}
+        {!!d.rating && <ListRow label="Avaliação" value={<span role="img" aria-label={`${d.rating} de 5 estrelas`}>{"★".repeat(d.rating)}{"☆".repeat(5 - d.rating)}</span>} />}
+        {d.label && <ListRow label="Cor" value={<><span className="label-dot" style={{ background: _labelColors[d.label.toLowerCase()] }} aria-hidden="true" />{d.label}</>} />}
         {when && <ListRow label="Tirada em" value={when} />}
         <ListRow label="Pasta" value={d.folder_path.split("/").slice(1).map(prettyFolder).join(" · ")} />
         {d.has_location && <ListRow label="Tem localização" />}

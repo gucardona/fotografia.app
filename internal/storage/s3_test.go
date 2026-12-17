@@ -201,3 +201,22 @@ func TestPresignedURLsUsePathStyleAndSignTheLength(t *testing.T) {
 		t.Fatal("the part URL does not sign the content length")
 	}
 }
+
+func TestPutRoundTrips(t *testing.T) {
+	st, fake := newStore(t)
+	ctx := context.Background()
+	if err := st.Put(ctx, "fotografia.app/_backups/x.db", strings.NewReader("bytes"), 5); err != nil {
+		t.Fatal(err)
+	}
+	if b, ok := fake.Data("fotografia.app/_backups/x.db"); !ok || string(b) != "bytes" {
+		t.Fatalf("bucket has %q, %v", b, ok)
+	}
+	rc, err := st.Get(ctx, "fotografia.app/_backups/x.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = rc.Close() }()
+	if b, _ := io.ReadAll(rc); string(b) != "bytes" {
+		t.Fatalf("got %q", b)
+	}
+}

@@ -8,7 +8,7 @@ Create it in the B2 console (Application Keys, Add a New Application Key), named
 
 - Allow access to the one bucket only, not "All".
 - Type of access: Read and Write. This is the known-good setup for S3 clients; it carries more capabilities than the app strictly uses (for example `listBuckets`).
-- At minimum the app uses `listFiles`, `readFiles`, `writeFiles` and `deleteFiles` on that bucket. Do not trim the key below these, and do not build a custom key by hand without testing an upload (verify on the real bucket).
+- At minimum the app uses `listFiles`, `readFiles`, `writeFiles` and `deleteFiles` on that bucket. `writeFiles` and `deleteFiles` also cover `fotografia.app/_backups/`, where the app copies its daily database backup and keeps the newest 30; the index and the PC sync skip that prefix. Do not trim the key below these, and do not build a custom key by hand without testing an upload (verify on the real bucket).
 
 B2 shows the key value once. Put it straight into the env file, never in the repository, a chat or a ticket.
 

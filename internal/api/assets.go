@@ -36,19 +36,22 @@ type assetItem struct {
 	Name     string  `json:"name"` // the file name, for alt text
 	Kind     string  `json:"kind"`
 	TakenAt  *string `json:"taken_at"` // the camera's wall clock, no zone
+	Day      *string `json:"day"`      // YYYY-MM-DD: the camera's day, else the folder's, else null; what the grids group by
 	Width    *int    `json:"width"`
 	Height   *int    `json:"height"`
 	Favorite bool    `json:"favorite"`
+	Rating   *int    `json:"rating"` // Lightroom stars, 0 to 5; null when unknown
+	Label    *string `json:"label"`  // Lightroom color label as written, e.g. Vermelho; null when none
 }
 
 // _itemCols are the columns scanItem reads.
-const _itemCols = `a.id, a.key, a.kind, a.taken_at, a.width, a.height, a.favorite`
+const _itemCols = `a.id, a.key, a.kind, a.taken_at, a.day, a.width, a.height, a.favorite, a.rating, a.label`
 
 // scanItem reads one row of _itemCols.
 func scanItem(row interface{ Scan(...any) error }) (assetItem, error) {
 	var it assetItem
 	var key string
-	err := row.Scan(&it.ID, &key, &it.Kind, &it.TakenAt, &it.Width, &it.Height, &it.Favorite)
+	err := row.Scan(&it.ID, &key, &it.Kind, &it.TakenAt, &it.Day, &it.Width, &it.Height, &it.Favorite, &it.Rating, &it.Label)
 	it.Name = path.Base(key)
 	return it, err
 }
@@ -73,8 +76,8 @@ type assetPage struct {
 	NextCursor *string     `json:"next_cursor"`
 }
 
-// folderAssets lists the assets of a folder and of the folders under it, by the date the camera wrote and then by
-// id, one page per call. The cursor is opaque to the client: the sort key and id of the last asset it has.
+// folderAssets lists the assets of a folder and of the folders under it, by day, the camera's time within it and then
+// by id, one page per call. The cursor is opaque to the client: the sort key and id of the last asset it has.
 // shortcut: sorts the whole subtree on every page, fine for thousands of photos; add a (folder, taken_at, id) index or a closure table when a tree holds tens of thousands.
 func (s *Server) folderAssets(w http.ResponseWriter, r *http.Request) error {
 	id, err := httpx.PathID(r, "id")
@@ -110,8 +113,11 @@ func (s *Server) folderAssets(w http.ResponseWriter, r *http.Request) error {
 		pg.Assets = items[:_pageSize]
 		last := pg.Assets[_pageSize-1]
 		key := "~"
-		if last.TakenAt != nil {
+		switch {
+		case last.TakenAt != nil:
 			key = *last.TakenAt
+		case last.Day != nil:
+			key = *last.Day + _untimed
 		}
 		next := key + "|" + strconv.FormatInt(last.ID, 10)
 		pg.NextCursor = &next
@@ -144,7 +150,7 @@ func (s *Server) detailOf(r *http.Request, id int64) (assetDetail, error) {
 	var exif sql.NullString
 	err := s.DB.QueryRowContext(r.Context(), `SELECT `+_itemCols+`, a.folder_id, f.path, a.mime, a.size, a.exif_json
 		FROM assets a JOIN folders f ON f.id = a.folder_id WHERE a.id = ? AND `+_visible, id).
-		Scan(&d.ID, &key, &d.Kind, &d.TakenAt, &d.Width, &d.Height, &d.Favorite, &d.FolderID, &d.FolderPath, &d.Mime, &d.Size, &exif)
+		Scan(&d.ID, &key, &d.Kind, &d.TakenAt, &d.Day, &d.Width, &d.Height, &d.Favorite, &d.Rating, &d.Label, &d.FolderID, &d.FolderPath, &d.Mime, &d.Size, &exif)
 	if err != nil {
 		return d, err
 	}

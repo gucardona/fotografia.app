@@ -428,3 +428,39 @@ func TestStripGPSReleasesTheWorkerSlotBeforeStreaming(t *testing.T) {
 		t.Errorf("only %d of 4 reached use: stalled streams are holding the worker slots", got)
 	}
 }
+
+// A thumbnail run that finds the camera's date makes it the day; without one the day stays the folder's.
+func TestRunWritesTheDayFromTheCameraOrTheKey(t *testing.T) {
+	const day = "2026/2026-09_Serra/2026-09-06_Rio/"
+	s, d := service(t, map[string][]byte{day + "a.jpg": fixture(t, "photo.jpg"), day + "b.mp4": fixture(t, "clip.mp4")})
+	if _, err := d.Exec(`UPDATE assets SET day = '1999-01-01' WHERE key LIKE '%a.jpg'`); err != nil { // stale: the camera date wins
+		t.Fatal(err)
+	}
+	s.Run(context.Background(), nil)
+	var a, b sql.NullString
+	if err := d.QueryRow(`SELECT (SELECT day FROM assets WHERE key LIKE '%a.jpg'), (SELECT day FROM assets WHERE key LIKE '%b.mp4')`).Scan(&a, &b); err != nil {
+		t.Fatal(err)
+	}
+	if a.String != "2024-05-17" {
+		t.Errorf("day with an EXIF date = %q, want 2024-05-17", a.String)
+	}
+	if b.String != "2026-09-06" { // the clip has no date
+		t.Errorf("day without an EXIF date = %q, want the folder's 2026-09-06", b.String)
+	}
+}
+
+// The stars and color inside a JPEG are read, and a sidecar's values win over them.
+func TestRunReadsEmbeddedRatingsAndASidecarWins(t *testing.T) {
+	const day = "2026/2026-09_Serra/2026-09-06_Rio/"
+	s, d := service(t, map[string][]byte{day + "a.jpg": fixture(t, "rated.jpg"), day + "b.jpg": append(fixture(t, "rated.jpg"), 0), day + "c.jpg": fixture(t, "photo.jpg")})
+	if _, err := d.Exec(`UPDATE assets SET rating = 2, label = 'Red' WHERE key LIKE '%b.jpg'`); err != nil { // what LinkSidecars wrote
+		t.Fatal(err)
+	}
+	s.Run(context.Background(), nil)
+	for key, want := range map[string]string{"a.jpg": "4/Blue", "b.jpg": "2/Red", "c.jpg": "null/null"} {
+		var got string
+		if err := d.QueryRow(`SELECT COALESCE(rating, 'null') || '/' || COALESCE(label, 'null') FROM assets WHERE key = ?`, day+key).Scan(&got); err != nil || got != want {
+			t.Errorf("%s = %q (%v), want %q", key, got, err, want)
+		}
+	}
+}

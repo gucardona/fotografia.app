@@ -54,7 +54,7 @@ Files pulled into `D:\Fotos` do not appear in Lightroom by themselves. In the Bi
 
 Keep the Lightroom catalog (`.lrcat`) and its previews outside `D:\Fotos` (for example `C:\Users\<you>\Pictures\Lightroom`). The script skips `*.lrcat` (and its `-wal`, `-shm`, `.lock`), `*.lrdata`, `*.lrcat-journal`, and files changed in the last 2 minutes, because a catalog uploaded while Lightroom has it open is corrupt.
 
-The bucket may also hold `Lightroom/` (catalog backups and presets) and `Scripts/` at its root, put there by a separate backup script such as `backup-b2.bat`. The sync ignores both prefixes in both directions, so they never come down into `D:\Fotos`. The app's index skips them too, so they never show in the Galeria and are never downloaded by the VPS. Keep running that script for them.
+The bucket may also hold `Lightroom/` (catalog backups and presets) and `Scripts/` at its root, put there by a separate backup script such as `backup-b2.bat`. The sync ignores both prefixes in both directions, so they never come down into `D:\Fotos`. The same goes for `fotografia.app/`, the app's own area (the daily database backups, see [vps-setup.md](vps-setup.md)): `.db` files never come down into `D:\Fotos`. The app's index skips these prefixes too, so they never show in the Galeria and are never downloaded by the VPS. Keep running that script for them.
 
 ## 7. What the sync does not do
 
@@ -71,8 +71,12 @@ The bucket may also hold `Lightroom/` (catalog backups and presets) and `Scripts
 ## 9. Check that it works
 
 - [ ] Send a photo from the phone through the app, wait for the next run (or run the task), and find it in `01-Originals` of its folder on `D:\Fotos`.
-- [ ] Put a test file in a new folder under `D:\Fotos`, run the task, and see it in the app after "Indexar agora" in Ajustes.
+- [ ] Put a test file in a new folder under `D:\Fotos`, run the task, and see it in the app after the next automatic index (or "Indexar agora" in Ajustes).
 - [ ] Two clicks on "Executar" in a row: the second logs "Another sync is running".
+
+## 9b. Stars and colors
+
+The `.xmp` sidecars that Lightroom Classic writes next to each raw (`DSC00815.xmp`) are synced like any other file, and the app reads `xmp:Rating` (stars) and `xmp:Label` (color) from them and shows both on the photo with the same name (`DSC00815.ARW`). For JPEG, DNG and HEIC the app reads the XMP inside the file. For this to work, Lightroom Classic needs "Gravar alterações automaticamente em XMP" on (Catálogo > Configurações do catálogo > Metadados). Flags (pick/reject) stay in the catalog and do not arrive. Lightroom mobile ratings do not arrive either unless the mobile library is synced to Classic.
 
 ## 10. Troubleshooting
 

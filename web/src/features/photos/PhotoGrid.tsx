@@ -6,11 +6,11 @@ export function Thumb({ asset, size = "small", trashed }: { asset: Pick<AssetIte
   return <img src={`/api/assets/${asset.id}/thumb/${size}${trashed ? "?trash=1" : ""}`} alt={asset.name} loading="lazy" decoding="async" />;
 }
 
-/** Photos grouped by the day they were taken, a heading and a grid each. Assets arrive ordered by date. */
+/** Photos grouped by their day (the camera's, else the folder's), a heading and a grid each. Assets arrive ordered by day. */
 export function PhotoGrid({ assets, onOpen }: { assets: AssetItem[]; onOpen: (id: number) => void }) {
   const days: { label: string; items: AssetItem[] }[] = [];
   for (const a of assets) {
-    const label = dayLabel(a.taken_at);
+    const label = dayLabel(a.day);
     const last = days[days.length - 1];
     if (last?.label === label) last.items.push(a);
     else days.push({ label, items: [a] });
@@ -23,9 +23,10 @@ export function PhotoGrid({ assets, onOpen }: { assets: AssetItem[]; onOpen: (id
           <ul className="tiles" aria-labelledby={`day-${n}`}>
             {d.items.map((a) => (
               <li key={a.id}>
-                <button type="button" className="tile" aria-label={`Abrir ${a.name}${a.favorite ? ", favorita" : ""}${a.kind === "video" ? ", vídeo" : ""}`} onClick={() => onOpen(a.id)}>
+                <button type="button" className="tile" aria-label={`Abrir ${a.name}${a.favorite ? ", favorita" : ""}${a.rating ? `, ${a.rating} ${a.rating === 1 ? "estrela" : "estrelas"}` : ""}${a.kind === "video" ? ", vídeo" : ""}`} onClick={() => onOpen(a.id)}>
                   <Thumb asset={a} />
                   {(a.favorite || a.kind === "video") && <span className="tile-mark" aria-hidden="true">{a.favorite ? "♥" : ""}{a.kind === "video" ? "▶" : ""}</span>}
+                  {!!a.rating && <span className="tile-stars" aria-hidden="true">★{a.rating}</span>}
                 </button>
               </li>
             ))}

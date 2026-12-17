@@ -1,7 +1,7 @@
 import { mockFetch } from "./fixtures";
 
 export const item = (id: number, name: string, taken: string | null, over: Record<string, unknown> = {}) => ({
-  id, name, kind: "photo", taken_at: taken, width: 600, height: 400, favorite: false, ...over,
+  id, name, kind: "photo", taken_at: taken, day: taken?.slice(0, 10) ?? null, width: 600, height: 400, favorite: false, rating: null, label: null, ...over,
 });
 
 export const tree = [

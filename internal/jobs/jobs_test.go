@@ -543,3 +543,24 @@ func TestRunMoveFreesTheSlotWhenItCannotStart(t *testing.T) {
 		t.Errorf("the next move is blocked: %v", err)
 	}
 }
+
+// The day of an asset without a camera date follows its key when the day folder is renamed; a dated one keeps the camera's.
+func TestMoveFolderUpdatesTheDayFromTheNewKey(t *testing.T) {
+	_, st, d := setup(t)
+	exec(t, d, `UPDATE assets SET day = '2026-09-06' WHERE key LIKE ?`, _day1+"%")
+	exec(t, d, `UPDATE assets SET taken_at = '2025-01-02T03:04:05', day = '2025-01-02' WHERE key = ?`, _day1+"b.jpg")
+	var fid int64
+	if err := d.QueryRow(`SELECT id FROM folders WHERE path = '2026/2026-09_Serra/2026-09-06_Rio'`).Scan(&fid); err != nil {
+		t.Fatal(err)
+	}
+	if err := jobs.MoveFolder(context.Background(), st, d, fid, "2026/2026-09_Serra/2026-09-09_Rio"); err != nil {
+		t.Fatal(err)
+	}
+	var a, b string
+	if err := d.QueryRow(`SELECT (SELECT day FROM assets WHERE key LIKE '%09_Rio/01-Originals/a.jpg'), (SELECT day FROM assets WHERE key LIKE '%09_Rio/01-Originals/b.jpg')`).Scan(&a, &b); err != nil {
+		t.Fatal(err)
+	}
+	if a != "2026-09-09" || b != "2025-01-02" {
+		t.Errorf("days after the move = %q and %q, want 2026-09-09 and 2025-01-02", a, b)
+	}
+}

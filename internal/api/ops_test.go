@@ -1,14 +1,24 @@
 package api_test
 
 import (
+	"bytes"
+	"context"
+	"fmt"
 	"net/http"
+	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"fotografia/internal/api/apitest"
 	"fotografia/internal/config"
+	"fotografia/internal/storage"
+	"fotografia/internal/storage/fakes3"
 )
 
 func TestHousekeepingRemovesExpiredSessionsOnly(t *testing.T) {
@@ -102,5 +112,113 @@ func TestDevCORS(t *testing.T) {
 	}
 	if res := do(prod, "GET", "http://localhost:5173"); res.Header.Get("Access-Control-Allow-Origin") != "" {
 		t.Error("nobody gets CORS in production")
+	}
+}
+
+// ---- offsite copy of the daily backup ----
+
+const _offsite = "fotografia.app/_backups/"
+
+// offsiteApp is an app with a bucket behind a proxy that counts the PUTs of backups and fails them while fail is set.
+func offsiteApp(t *testing.T, fake *fakes3.Server, puts *atomic.Int32, fail *atomic.Bool) *apitest.App {
+	t.Helper()
+	target, _ := url.Parse(fake.URL)
+	rp := httputil.NewSingleHostReverseProxy(target)
+	front := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPut && strings.Contains(r.URL.Path, "/"+_offsite) {
+			puts.Add(1)
+			if fail.Load() {
+				http.Error(w, "boom", http.StatusInternalServerError)
+				return
+			}
+		}
+		rp.ServeHTTP(w, r)
+	}))
+	t.Cleanup(front.Close)
+	return apitest.NewWith(t, func(c *config.Config) {
+		c.B2 = storage.S3Config{Endpoint: front.URL, Bucket: "b", KeyID: "id", AppKey: "k"}
+	})
+}
+
+func offsiteKeys(fake *fakes3.Server) []string {
+	var keys []string
+	st, _ := storage.NewS3(storage.S3Config{Endpoint: fake.URL, Bucket: "b", KeyID: "id", AppKey: "k"})
+	_ = st.List(context.Background(), _offsite, func(o storage.Object) error { keys = append(keys, o.Key); return nil })
+	return keys
+}
+
+func TestHousekeepingCopiesTheBackupToTheBucketOnce(t *testing.T) {
+	fake := fakes3.New(t, "b")
+	var puts atomic.Int32
+	var fail atomic.Bool
+	app := offsiteApp(t, fake, &puts, &fail)
+	apitest.RunHousekeepingEvery(t, app, 20*time.Millisecond, func() bool { return len(offsiteKeys(fake)) == 1 })
+	local := apitest.Backups(app)
+	keys := offsiteKeys(fake)
+	if len(local) != 1 || len(keys) != 1 || keys[0] != _offsite+filepath.Base(local[0]) {
+		t.Fatalf("local %v, bucket %v: want the local backup under %s", local, keys, _offsite)
+	}
+	want, _ := os.ReadFile(local[0])
+	if got, _ := fake.Data(keys[0]); !bytes.Equal(got, want) {
+		t.Error("the copy in the bucket differs from the local backup")
+	}
+	settle := time.Now().Add(300 * time.Millisecond) // many checks later it is still one upload
+	apitest.RunHousekeepingEvery(t, app, 20*time.Millisecond, func() bool { return time.Now().After(settle) })
+	if n := puts.Load(); n != 2 { // one per run of the loop: a new loop starts with nothing copied
+		t.Fatalf("%d PUTs over two loops, want 2", n)
+	}
+}
+
+func TestHousekeepingDoesNotUploadTwiceInTheSameLoop(t *testing.T) {
+	fake := fakes3.New(t, "b")
+	var puts atomic.Int32
+	var fail atomic.Bool
+	app := offsiteApp(t, fake, &puts, &fail)
+	settle := time.Now().Add(400 * time.Millisecond)
+	apitest.RunHousekeepingEvery(t, app, 20*time.Millisecond, func() bool { return time.Now().After(settle) })
+	if n := puts.Load(); n != 1 {
+		t.Fatalf("%d PUTs, want 1", n)
+	}
+}
+
+func TestHousekeepingRetriesAFailedOffsiteCopy(t *testing.T) {
+	fake := fakes3.New(t, "b")
+	var puts atomic.Int32
+	var fail atomic.Bool
+	fail.Store(true)
+	app := offsiteApp(t, fake, &puts, &fail)
+	go func() {
+		for puts.Load() == 0 {
+			time.Sleep(10 * time.Millisecond)
+		}
+		fail.Store(false)
+	}()
+	apitest.RunHousekeepingEvery(t, app, 20*time.Millisecond, func() bool { return len(offsiteKeys(fake)) == 1 })
+	if len(offsiteKeys(fake)) != 1 {
+		t.Fatal("the copy was not retried after the failed PUT")
+	}
+}
+
+func TestHousekeepingKeepsThe30NewestOffsiteBackups(t *testing.T) {
+	fake := fakes3.New(t, "b")
+	for i := 0; i < 32; i++ {
+		fake.Put(fmt.Sprintf("%sfotografia-2020%02d%02d-000000.db", _offsite, 1+i/28, 1+i%28), []byte("x"))
+	}
+	var puts atomic.Int32
+	var fail atomic.Bool
+	app := offsiteApp(t, fake, &puts, &fail)
+	apitest.RunHousekeepingEvery(t, app, 20*time.Millisecond, func() bool { return len(offsiteKeys(fake)) == 30 })
+	keys := offsiteKeys(fake)
+	local := filepath.Base(apitest.Backups(app)[0])
+	if len(keys) != 30 || keys[len(keys)-1] != _offsite+local {
+		t.Fatalf("%d keys, last %q: want 30 with the new backup last", len(keys), keys[len(keys)-1])
+	}
+}
+
+func TestHousekeepingWithoutABucketOnlyBacksUpLocally(t *testing.T) {
+	app := apitest.New(t)
+	apitest.RunHousekeeping(t, app, func() bool { return len(apitest.Backups(app)) == 1 })
+	if len(apitest.Backups(app)) != 1 {
+		t.Fatal("the local backup did not happen")
 	}
 }

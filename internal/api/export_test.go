@@ -34,3 +34,6 @@ func (s *Server) HoldRun() func() {
 	s.prog.update(time.Now(), func(p *indexProgress) { p.Phase = _reading })
 	return func() { s.prog.update(time.Now(), func(p *indexProgress) { p.Phase = _done }) }
 }
+
+// SetThumbWait shortens the pause of the thumbnail loop that runs while the index reads.
+func (s *Server) SetThumbWait(d time.Duration) { s.thumbWait = d }

@@ -1,4 +1,4 @@
-export type IconName = "gallery" | "albums" | "links" | "trash" | "plus";
+export type IconName = "gallery" | "photos" | "albums" | "links" | "trash" | "plus";
 
 const PATHS: Record<IconName, React.ReactNode> = {
   gallery: (
@@ -6,6 +6,14 @@ const PATHS: Record<IconName, React.ReactNode> = {
       <rect x="3.5" y="4.5" width="17" height="15" rx="2" />
       <circle cx="9" cy="10" r="1.6" />
       <path d="m4 17 5-4.5 3.5 3 3-2.5 4.5 4" />
+    </>
+  ),
+  photos: (
+    <>
+      <rect x="3.5" y="3.5" width="7" height="7" rx="1.5" />
+      <rect x="13.5" y="3.5" width="7" height="7" rx="1.5" />
+      <rect x="3.5" y="13.5" width="7" height="7" rx="1.5" />
+      <rect x="13.5" y="13.5" width="7" height="7" rx="1.5" />
     </>
   ),
   albums: (

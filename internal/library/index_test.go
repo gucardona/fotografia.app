@@ -271,6 +271,16 @@ func TestIndexIgnoresTheLightroomAndScriptsPrefixes(t *testing.T) {
 	}
 }
 
+func TestIndexIgnoresTheAppsOwnPrefix(t *testing.T) {
+	fake, st, d := setup(t)
+	fake.Put("fotografia.app/_backups/fotografia-20261217-030000.db", []byte("db"))
+	fake.Put("2026/fotografia.app/x.jpg", []byte("x")) // only the bucket root is ignored
+	fake.Put(_day+"a.jpg", []byte("a"))
+	if r := run(t, st, d); r.Added != 2 {
+		t.Fatalf("run = %+v, want only a.jpg and 2026/fotografia.app/x.jpg", r)
+	}
+}
+
 // An uploaded asset keeps the hash the browser claimed until the index reads the bytes: a wrong claim is corrected.
 func TestIndexRehashesAnUploadedAsset(t *testing.T) {
 	fake, st, d := setup(t)
@@ -321,5 +331,166 @@ func TestIndexReportsReadingOnlyForWhatItReads(t *testing.T) {
 	}
 	if len(got) != 1 || got[0] != (library.Reading{}) {
 		t.Errorf("third run calls = %+v, want one empty report (the duplicate is remembered)", got)
+	}
+}
+
+func TestIndexWritesTheDayFromTheKeyAndMovesItWithTheAsset(t *testing.T) {
+	fake, st, d := setup(t)
+	fake.Put(_day+"a.jpg", []byte("a"))
+	fake.Put("2026/2026-12_Evento/b.jpg", []byte("b"))
+	fake.Put("2026/2026-09_Serra/2026-09-xx_Rio/c.jpg", []byte("c"))
+	run(t, st, d)
+	for key, want := range map[string]string{_day + "a.jpg": "2026-09-06", "2026/2026-12_Evento/b.jpg": "", "2026/2026-09_Serra/2026-09-xx_Rio/c.jpg": ""} {
+		if got := one(t, d, `SELECT COALESCE(day, '') FROM assets WHERE key = ?`, key); got != want {
+			t.Errorf("day of %s = %q, want %q", key, got, want)
+		}
+	}
+	// the same content under another day folder: the row moves and its day follows, unless the camera dated it
+	fake.Delete(_day + "a.jpg")
+	fake.Put("2026/2026-09_Serra/2026-09-07_Rio/a.jpg", []byte("a"))
+	run(t, st, d)
+	if got := one(t, d, `SELECT day FROM assets WHERE key = '2026/2026-09_Serra/2026-09-07_Rio/a.jpg'`); got != "2026-09-07" {
+		t.Errorf("day after the move = %q", got)
+	}
+	if _, err := d.Exec(`UPDATE assets SET taken_at = '2025-01-02T03:04:05' WHERE key LIKE '%2026-09-07_Rio/a.jpg'`); err != nil {
+		t.Fatal(err)
+	}
+	fake.Delete("2026/2026-09_Serra/2026-09-07_Rio/a.jpg")
+	fake.Put("2026/2026-09_Serra/2026-09-08_Rio/a.jpg", []byte("a"))
+	run(t, st, d)
+	if got := one(t, d, `SELECT day FROM assets WHERE key LIKE '%2026-09-08_Rio/a.jpg'`); got != "2025-01-02" {
+		t.Errorf("day of a dated asset after the move = %q, want the camera's", got)
+	}
+}
+
+func TestAddUploadedWritesTheDay(t *testing.T) {
+	_, _, d := setup(t)
+	id, err := library.AddUploaded(context.Background(), d, _day+"u.jpg", 1, "h")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := one(t, d, `SELECT day FROM assets WHERE id = ?`, id); got != "2026-09-06" {
+		t.Errorf("day = %q", got)
+	}
+}
+
+func TestBackfillDaysFillsWhatIsEmptyOnceAndLeavesTheRest(t *testing.T) {
+	_, _, d := setup(t)
+	exec := func(q string, a ...any) {
+		t.Helper()
+		if _, err := d.Exec(q, a...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`INSERT INTO folders (id, name, path) VALUES (1, 'x', '')`)
+	for i, r := range [][2]any{{_day + "a.jpg", nil}, {_day + "b.jpg", "2025-01-02T03:04:05"}, {"2026/2026-12_Evento/c.jpg", nil}} {
+		exec(`INSERT INTO assets (folder_id, key, kind, sha256, size, etag, taken_at) VALUES (1, ?, 'photo', ?, 1, 'e', ?)`, r[0], fmt.Sprint("h", i), r[1])
+	}
+	exec(`INSERT INTO assets (folder_id, key, kind, sha256, size, etag, day) VALUES (1, '2026/2026-12_Evento/d.jpg', 'photo', 'hd', 1, 'e', '2000-01-01')`)
+	for range 2 { // the second run changes nothing
+		if err := library.BackfillDays(context.Background(), d); err != nil {
+			t.Fatal(err)
+		}
+		got := one(t, d, `SELECT group_concat(COALESCE(day, '-'), ',') FROM (SELECT day FROM assets ORDER BY id)`)
+		if got != "2026-09-06,2025-01-02,-,2000-01-01" {
+			t.Fatalf("days = %s", got)
+		}
+	}
+}
+
+const _sidecarDir = "2026/2026-09_Serra/2026-09-06_Rastro/01-Originals/"
+
+func xmpRating(stars int, label string) []byte {
+	return []byte(fmt.Sprintf(`<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description xmlns:xmp="http://ns.adobe.com/xap/1.0/" xmp:Rating="%d" xmp:Label="%s"/></rdf:RDF></x:xmpmeta>`, stars, label))
+}
+
+func rating(t *testing.T, d *sql.DB, key string) string {
+	t.Helper()
+	return one(t, d, `SELECT COALESCE(rating, 'null') || '/' || COALESCE(label, 'null') FROM assets WHERE key = ?`, key)
+}
+
+func TestIndexLinksASidecarToItsPhoto(t *testing.T) {
+	fake, st, d := setup(t)
+	fake.Put(_sidecarDir+"DSC00815.ARW", []byte("raw"))
+	fake.Put(_sidecarDir+"dsc00815.jpg", []byte("jpg, another case"))
+	fake.Put(_sidecarDir+"DSC00815.xmp", xmpRating(3, "Vermelho"))
+	fake.Put(_sidecarDir+"DSC00816.ARW", []byte("other raw"))
+	fake.Put(_sidecarDir+"DSC008150.ARW", []byte("a longer name"))
+	run(t, st, d)
+	if got := one(t, d, `SELECT kind FROM assets WHERE key LIKE '%.xmp'`); got != "other" {
+		t.Errorf("sidecar kind = %q, want other", got)
+	}
+	for key, want := range map[string]string{
+		_sidecarDir + "DSC00815.xmp": "3/Vermelho", _sidecarDir + "DSC00815.ARW": "3/Vermelho", _sidecarDir + "dsc00815.jpg": "3/Vermelho",
+		_sidecarDir + "DSC00816.ARW": "null/null", _sidecarDir + "DSC008150.ARW": "null/null",
+	} {
+		if got := rating(t, d, key); got != want {
+			t.Errorf("%s = %s, want %s", key, got, want)
+		}
+	}
+
+	// the sidecar changes: the photo follows
+	fake.Put(_sidecarDir+"DSC00815.xmp", xmpRating(5, "Azul"))
+	run(t, st, d)
+	if got := rating(t, d, _sidecarDir+"DSC00815.ARW"); got != "5/Azul" {
+		t.Errorf("after the sidecar changed = %s, want 5/Azul", got)
+	}
+
+	// the sidecar goes: the photo keeps what it had
+	fake.Delete(_sidecarDir + "DSC00815.xmp")
+	run(t, st, d)
+	if got := rating(t, d, _sidecarDir+"DSC00815.ARW"); got != "5/Azul" {
+		t.Errorf("after the sidecar left = %s, want the last values", got)
+	}
+}
+
+func TestIndexLinksASidecarIndexedBeforeItsPhoto(t *testing.T) {
+	fake, st, d := setup(t)
+	fake.Put(_sidecarDir+"DSC00815.xmp", xmpRating(2, ""))
+	run(t, st, d)
+	fake.Put(_sidecarDir+"DSC00815.ARW", []byte("raw"))
+	run(t, st, d)
+	if got := rating(t, d, _sidecarDir+"DSC00815.ARW"); got != "2/null" {
+		t.Errorf("photo = %s, want 2/null", got)
+	}
+}
+
+func TestLinkSidecarsIsIdempotentAndLeavesEmbeddedValuesAlone(t *testing.T) {
+	fake, st, d := setup(t)
+	fake.Put(_sidecarDir+"DSC00815.ARW", []byte("raw"))
+	fake.Put(_sidecarDir+"DSC00815.xmp", []byte("<x:xmpmeta/>")) // a sidecar with neither value
+	run(t, st, d)
+	if _, err := d.Exec(`UPDATE assets SET rating = 4, label = 'Verde' WHERE key LIKE '%.ARW'`); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := library.LinkSidecars(context.Background(), d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := rating(t, d, _sidecarDir+"DSC00815.ARW"); got != "4/Verde" {
+		t.Errorf("photo = %s, want 4/Verde (a sidecar without stars or color leaves the photo as it is)", got)
+	}
+}
+
+// A sidecar indexed before the ratings migration (kind preset, no stars, etag cleared by the migration) is read by
+// the next run, which gives its photo the stars without counting it as a duplicate or hiding it.
+func TestIndexReadsAgainTheSidecarsIndexedBeforeRatingsExisted(t *testing.T) {
+	fake, st, d := setup(t)
+	fake.Put(_sidecarDir+"DSC00815.ARW", []byte("raw"))
+	fake.Put(_sidecarDir+"DSC00815.xmp", xmpRating(4, "Verde"))
+	run(t, st, d)
+	if _, err := d.Exec(`UPDATE assets SET rating = NULL, label = NULL; UPDATE assets SET kind = 'preset' WHERE key LIKE '%.xmp';
+		UPDATE assets SET kind = 'other', etag = '' WHERE kind = 'preset'`); err != nil { // what 0009 does to such rows
+		t.Fatal(err)
+	}
+	if r := run(t, st, d); r.Changed != 1 || r.Duplicates != 0 || r.Hidden != 0 {
+		t.Errorf("run = %+v, want the sidecar read again once", r)
+	}
+	if got := rating(t, d, _sidecarDir+"DSC00815.ARW"); got != "4/Verde" {
+		t.Errorf("photo = %s, want 4/Verde", got)
+	}
+	if got := one(t, d, `SELECT hidden FROM assets WHERE key LIKE '%.xmp'`); got != "0" {
+		t.Errorf("sidecar hidden = %s", got)
 	}
 }

@@ -27,9 +27,22 @@ export interface AssetItem {
   name: string;
   kind: "photo" | "video";
   taken_at: string | null;
+  /** YYYY-MM-DD: the camera's day, else the day of the folder, else null ("Sem data"). The grids group by it. */
+  day: string | null;
   width: number | null;
   height: number | null;
   favorite: boolean;
+  /** Lightroom stars, 0 to 5; null when unknown. */
+  rating: number | null;
+  /** Lightroom color label as written (Vermelho, Red...); null when none. */
+  label: string | null;
+}
+
+/** GET /assets/facets: the cameras, lenses and color labels of the library with how many photos carry each, for the filters of Fotos. */
+export interface Facets {
+  cameras: { value: string; count: number }[];
+  lenses: { value: string; count: number }[];
+  labels: { value: string; count: number }[];
 }
 
 /** One page of a list of assets; `next_cursor` is null on the last one. */
@@ -128,6 +141,13 @@ export interface SettingsStatus {
   assets: number;
   trashed: number;
   open_uploads: number;
+}
+
+/** GET and PUT /settings/auto-index: how the server indexes on its own. `hour` (0 to 23) only matters for "daily"; `last_run` is a UTC timestamp. */
+export interface AutoIndex {
+  mode: "off" | "hourly" | "every6h" | "daily";
+  hour: number;
+  last_run: string | null;
 }
 
 /** GET /index and the 202 of POST /index: where the index run stands. `phase_seconds` is how long the phase has run, by the server's clock. */
