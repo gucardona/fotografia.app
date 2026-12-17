@@ -87,6 +87,27 @@ func TestGenerateARWUsesTheEmbeddedPreview(t *testing.T) {
 	}
 }
 
+func TestGenerateHEICMakesJPEGsKeepsTheDateAndUprightsPortraits(t *testing.T) {
+	res, err := thumbs.Generate(context.Background(), bytes.NewReader(fixture(t, "sample.heic")), "image/heic")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w, h := size(t, res.Large); w != 320 || h != 240 {
+		t.Errorf("large is %dx%d, want 320x240", w, h)
+	}
+	if res.TakenAt.Year() != 2024 || res.EXIF["Make"] != "TestCam" {
+		t.Errorf("TakenAt %v, EXIF %v", res.TakenAt, res.EXIF)
+	}
+	// portrait.heic is stored 160x120 with a 90 degree rotation; libheif turns it, so it must not turn twice
+	res, err = thumbs.Generate(context.Background(), bytes.NewReader(fixture(t, "portrait.heic")), "image/heic")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w, h := size(t, res.Large); w != 120 || h != 160 {
+		t.Errorf("portrait large is %dx%d, want 120x160", w, h)
+	}
+}
+
 func TestGenerateVideoReturnsAFrame(t *testing.T) {
 	// the second clip is DNxHR, a codec browsers cannot play, and shorter than the 1 s the frame is taken at
 	for _, tc := range []struct{ file, mime string }{{"clip.mp4", "video/mp4"}, {"short-dnxhr.mov", "video/quicktime"}} {
@@ -101,7 +122,7 @@ func TestGenerateVideoReturnsAFrame(t *testing.T) {
 }
 
 func TestGenerateCorruptFilesFailWithoutPanicking(t *testing.T) {
-	for _, mime := range []string{"image/jpeg", "image/x-sony-arw", "video/mp4"} {
+	for _, mime := range []string{"image/jpeg", "image/x-sony-arw", "image/heic", "video/mp4"} {
 		if _, err := thumbs.Generate(context.Background(), bytes.NewReader([]byte("not a real file")), mime); err == nil {
 			t.Errorf("%s: want an error", mime)
 		}

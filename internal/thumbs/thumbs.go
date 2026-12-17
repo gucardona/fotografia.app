@@ -1,5 +1,5 @@
 // Package thumbs makes the two JPEG sizes of a photo or video, reads its EXIF once and keeps the files on disk.
-// It shells out to exiftool (metadata, the preview inside a raw file) and ffmpeg (decoding, scaling, video frames).
+// It shells out to exiftool (metadata, the preview inside a raw file), heif-convert (HEIC) and ffmpeg (decoding, scaling, video frames).
 package thumbs
 
 import (
@@ -15,6 +15,7 @@ import (
 	"log/slog"
 	"mime"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
 	"strconv"
@@ -80,7 +81,7 @@ func MimeOf(key string) string {
 }
 
 // Generate reads the file once and returns its two JPEG sizes, the date it was taken and its EXIF. mime picks the
-// way in: a raw file gives its embedded preview (exiftool), a video its frame at about 1 s (ffmpeg), anything else
+// way in: a raw file gives its embedded preview (exiftool), a video its frame at about 1 s (ffmpeg), a HEIC file is first converted to JPEG (heif-convert), anything else
 // is decoded by ffmpeg. The file is copied into a private temporary directory that is removed before returning.
 func Generate(ctx context.Context, r io.Reader, mime string) (res Result, err error) {
 	dir, err := os.MkdirTemp("", "fotografia-thumbs-") // mode 0700
@@ -125,8 +126,19 @@ func Generate(ctx context.Context, r io.Reader, mime string) (res Result, err er
 			return res, errors.New("cannot write the preview")
 		}
 	}
+	orientation := meta.orientation
+	if strings.Contains(mime, "heic") { // ffmpeg cannot decode HEIC; libheif can, and it applies the rotation itself
+		jpg := filepath.Join(dir, "heic.jpg")
+		if _, err := run(ctx, "heif-convert", "-q", "92", "--", src, jpg); err != nil {
+			if errors.Is(err, exec.ErrNotFound) {
+				return res, errors.New("heif-convert not installed (apt-get install libheif-examples libheif-plugin-libde265)")
+			}
+			return res, err
+		}
+		src, orientation = jpg, ""
+	}
 	large := filepath.Join(dir, "large.jpg")
-	if err := frame(ctx, src, large, Sizes["large"], video, meta.orientation); err != nil {
+	if err := frame(ctx, src, large, Sizes["large"], video, orientation); err != nil {
 		return res, err
 	}
 	small := filepath.Join(dir, "small.jpg")
