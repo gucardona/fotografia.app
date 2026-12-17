@@ -124,3 +124,13 @@ At least 12 characters. Running it again replaces the password and signs out eve
 ## 9. Backblaze B2: key, CORS and lifecycle
 
 Follow [b2-setup.md](b2-setup.md): the application key, the CORS rule the browser uploads need, the lifecycle rule, and the one real upload that proves it all.
+
+## 10. Restore the database
+
+Each day the service also copies its newest database backup to the bucket, under `fotografia.app/_backups/` (the newest 30 stay; a failure logs `offsite backup` and is retried hourly). To restore on a new or broken VPS:
+
+1. Stop the service: `systemctl stop fotografia@production`.
+2. Download the newest `fotografia.app/_backups/*.db` (names sort by time) from the B2 console, or with `rclone copy`.
+3. Put it at `FOTOGRAFIA_DB_PATH` (see section 2), owned by `fotografia`.
+4. Run `fotografia admin index` as the service user with the service stopped (see the note on restoring in section 2: the library no longer matches the bucket, and the service purges the trash at start).
+5. Start the service: `systemctl start fotografia@production`.

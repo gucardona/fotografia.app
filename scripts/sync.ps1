@@ -47,7 +47,7 @@ $Excludes = @(
   'Thumbs.db', 'desktop.ini', '.DS_Store', '*.lrdata/**', '*.lrcat-journal',
   '*.lrcat', '*.lrcat-wal', '*.lrcat-shm', '*.lrcat.lock',
   '$RECYCLE.BIN/**', 'System Volume Information/**', '*.partial', '*.tmp',
-  '/Lightroom/**', '/Scripts/**'
+  '/Lightroom/**', '/Scripts/**', '/fotografia.app/**'
 )
 
 function Invoke-Copy([string]$From, [string]$To, [string]$LogFile, [string]$Backup = '') {

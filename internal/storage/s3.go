@@ -93,6 +93,12 @@ func (s *S3Store) Get(ctx context.Context, key string) (io.ReadCloser, error) {
 	return out.Body, nil
 }
 
+// Put implements Store with a single PutObject; r should be seekable (a file) so the SDK can sign and retry it.
+func (s *S3Store) Put(ctx context.Context, key string, r io.Reader, size int64) error {
+	_, err := s.c.PutObject(ctx, &s3.PutObjectInput{Bucket: &s.bucket, Key: &key, Body: r, ContentLength: aws.Int64(size)})
+	return err
+}
+
 // Copy implements Store.
 func (s *S3Store) Copy(ctx context.Context, from, to string) error {
 	_, err := s.c.CopyObject(ctx, &s3.CopyObjectInput{Bucket: &s.bucket, Key: &to, CopySource: aws.String(s.bucket + "/" + (&url.URL{Path: from}).EscapedPath())})
