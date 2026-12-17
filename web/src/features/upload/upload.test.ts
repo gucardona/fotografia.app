@@ -5,21 +5,23 @@ const fields = { date: "2026-09-06", unknownDay: false, event: "Serra Catarinens
 
 describe("folderBody", () => {
   it("builds the fields the server makes the key from, with the sub folder suggested by type", () => {
-    expect(folderBody(fields, "a.ARW")).toEqual({ year: "2026", event: "2026-09_Serra Catarinense", day: "2026-09-06", place: "Rio do Rastro", sub: "01-Originals" });
-    expect(folderBody(fields, "a.jpg").sub).toBe("02-Exports");
+    expect(folderBody(fields, "a.ARW")).toEqual({ year: "2026", event: "2026-09_Serra Catarinense", day: "2026-09-06", place: "Rio do Rastro", sub: "1-Originals" });
+    expect(folderBody(fields, "a.jpg").sub).toBe("2-Exports");
     expect(folderBody({ ...fields, sub: "01-Originals" }, "a.jpg").sub).toBe("01-Originals");
     expect(folderBody({ ...fields, unknownDay: true }, "a.mp4").day).toBe("2026-09-xx");
     expect(folderBody({ ...fields, place: " " }, "a.mp4")).toMatchObject({ day: "", place: "" });
   });
   it("suggests by type", () => {
-    expect(["a.arw", "a.HEIC", "a.mov"].map(suggestSub)).toEqual(["01-Originals", "01-Originals", "01-Originals"]);
-    expect(["a.JPG", "a.jpeg", "a.png"].map(suggestSub)).toEqual(["02-Exports", "02-Exports", "02-Exports"]);
+    expect(["a.arw", "a.HEIC"].map(suggestSub)).toEqual(["1-Originals", "1-Originals"]);
+    expect(["a.JPG", "a.jpeg", "a.png"].map(suggestSub)).toEqual(["2-Exports", "2-Exports", "2-Exports"]);
+    expect(["a.MP4", "a.mov"].map(suggestSub)).toEqual(["3-Videos", "3-Videos"]);
   });
 });
 
 describe("fieldsFromKey", () => {
   it("reads the form back from a key, for resuming", () => {
     expect(fieldsFromKey("2026/2026-09_Serra-Catarinense/2026-09-06_Rio-do-Rastro/01-Originals/a.ARW")).toEqual({ ...fields, sub: "01-Originals" });
+    expect(fieldsFromKey("2026/2026-09_Serra/2026-09-06_Rio/3-Videos/a.mp4")).toMatchObject({ sub: "3-Videos" });
     expect(fieldsFromKey("2026/2026-09_Serra/2026-09-xx_Criciuma/a.mp4")).toMatchObject({ date: "2026-09-01", unknownDay: true, place: "Criciuma", sub: "auto" });
     expect(fieldsFromKey("2026/2026-12_Troca/a.jpg")).toMatchObject({ date: "2026-12-01", event: "Troca", place: "" });
     expect(fieldsFromKey("stray.jpg")).toBeNull();
@@ -152,5 +154,6 @@ describe("movePath", () => {
     expect(movePath(f, levelsOf("2026/2026-09_Serra/2026-09-06_Rio"))).toBe("2026/2026-10_Serra - Azul/2026-10-03_Rio do Rastro");
     expect(movePath({ ...f, unknownDay: true }, levelsOf("2026/2026-09_Serra/2026-09-xx_Rio/02-Exports"))).toBe("2026/2026-10_Serra - Azul/2026-10-xx_Rio do Rastro/02-Exports");
     expect(movePath(f, levelsOf("2026/2026-09_Serra/01-Originals"))).toBe("2026/2026-10_Serra - Azul/01-Originals");
+    expect(movePath(f, levelsOf("2026/2026-09_Serra/3-Videos"))).toBe("2026/2026-10_Serra - Azul/3-Videos");
   });
 });

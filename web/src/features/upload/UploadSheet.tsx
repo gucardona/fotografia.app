@@ -170,7 +170,7 @@ export function UploadSheet({ open, onClose }: { open: boolean; onClose: () => v
         <span className="lr-label">Não sei o dia</span>
         <Switch label="Não sei o dia" checked={fields.unknownDay} onChange={(unknownDay) => set({ unknownDay })} />
       </div>
-      <Segmented label="Pasta" value={fields.sub} onChange={(sub) => set({ sub })} options={[{ value: "auto", label: "Automática" }, { value: "01-Originals", label: "Originais" }, { value: "02-Exports", label: "Exportações" }]} />
+      <Segmented label="Pasta" value={fields.sub} onChange={(sub) => set({ sub })} options={[{ value: "auto", label: "Automática" }, { value: "1-Originals", label: "Originais" }, { value: "2-Exports", label: "Exportações" }, { value: "3-Videos", label: "Vídeos" }]} />
 
       {hasPreset && <p className="muted">Predefinições (.xmp) vão para a pasta _presets, sem evento nem data.</p>}
       <div className="actions">

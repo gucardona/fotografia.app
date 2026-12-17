@@ -1,8 +1,8 @@
 # PC sync
 
-The bucket is the hub. A scheduled task on the PC keeps `D:\Fotos` and the bucket equal with two additive copies ([scripts/sync.ps1](../../scripts/sync.ps1)): PC to bucket, then bucket to PC. A photo sent from the phone reaches `01-Originals` on the SSD at the next run. It only runs while the PC is on and Gustavo is logged in.
+The bucket is the hub. A scheduled task on the PC keeps `D:\Fotos` and the bucket equal with two additive copies ([scripts/sync.ps1](../../scripts/sync.ps1)): PC to bucket, then bucket to PC. A photo sent from the phone reaches `1-Originals` on the SSD at the next run. It only runs while the PC is on and Gustavo is logged in.
 
-SSD layout: `D:\Fotos\<year>\<YYYY-MM>_<Event>\<YYYY-MM-DD>_<Place>\{01-Originals,02-Exports}`, plus `_presets`. Bucket: `gustavo-fotos`, endpoint `s3.us-east-005.backblazeb2.com`.
+SSD layout: `D:\Fotos\<year>\<YYYY-MM>_<Event>\<YYYY-MM-DD>_<Place>\{1-Originals,2-Exports,3-Videos}` (older folders: `01-Originals`, `02-Exports`), plus `_presets`. Bucket: `gustavo-fotos`, endpoint `s3.us-east-005.backblazeb2.com`.
 
 ## 1. Install rclone
 
@@ -70,7 +70,7 @@ The bucket may also hold `Lightroom/` (catalog backups and presets) and `Scripts
 
 ## 9. Check that it works
 
-- [ ] Send a photo from the phone through the app, wait for the next run (or run the task), and find it in `01-Originals` of its folder on `D:\Fotos`.
+- [ ] Send a photo from the phone through the app, wait for the next run (or run the task), and find it in `1-Originals` of its folder on `D:\Fotos`.
 - [ ] Put a test file in a new folder under `D:\Fotos`, run the task, and see it in the app after the next automatic index (or "Indexar agora" in Ajustes).
 - [ ] Two clicks on "Executar" in a row: the second logs "Another sync is running".
 

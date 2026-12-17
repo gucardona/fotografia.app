@@ -2,7 +2,7 @@ import { ApiError, api } from "../../api/client";
 import type { UploadStart } from "../../api/types";
 import { sha256Hex } from "../../lib/hash";
 
-export type Sub = "01-Originals" | "02-Exports";
+export type Sub = "1-Originals" | "2-Exports" | "3-Videos" | "01-Originals" | "02-Exports"; // 01-/02-: the older folders
 
 /** What the sheet's form holds. `date` gives the year, the event's month and (unless `unknownDay`) the day folder. */
 export interface Fields {
@@ -21,9 +21,10 @@ export interface FolderBody {
   sub: string;
 }
 
-/** RAW and video originals go to 01-Originals, exported JPEG and PNG to 02-Exports. */
+/** Exported JPEG and PNG go to 2-Exports, videos to 3-Videos, the rest (RAW, HEIC) to 1-Originals. */
 export function suggestSub(name: string): Sub {
-  return /\.(jpe?g|png)$/i.test(name) ? "02-Exports" : "01-Originals";
+  if (/\.(jpe?g|png)$/i.test(name)) return "2-Exports";
+  return /\.(mp4|mov)$/i.test(name) ? "3-Videos" : "1-Originals";
 }
 
 /** The folder fields the server builds the key from (it validates and sanitizes them; the key is never ours). */
@@ -41,7 +42,7 @@ export function folderBody(f: Fields, fileName: string): FolderBody {
 
 /** The form values of an open upload's folder, to pre-fill the sheet before the person picks the file again. */
 export function fieldsFromKey(key: string): Fields | null {
-  const m = /^(\d{4})\/\d{4}-(\d{2})_([^/]+)\/(?:(\d{4}-\d{2}-(\d{2}|xx))_([^/]+)\/)?(01-Originals|02-Exports)?\/?[^/]+$/.exec(key);
+  const m = /^(\d{4})\/\d{4}-(\d{2})_([^/]+)\/(?:(\d{4}-\d{2}-(\d{2}|xx))_([^/]+)\/)?(1-Originals|2-Exports|3-Videos|01-Originals|02-Exports)?\/?[^/]+$/.exec(key);
   if (!m) return null;
   const unknownDay = m[5] === "xx";
   return {
@@ -191,10 +192,10 @@ async function sendParts(file: File, start: UploadStart, ctl: Control, hooks: Ho
   return (await api.post<{ id: number }>(`/uploads/${start.id}/complete`, { parts })).id;
 }
 
-/** The folder levels of a path: a day folder (`YYYY-MM-DD_Place`) and a sub folder (`01-Originals`) are optional. */
+/** The folder levels of a path: a day folder (`YYYY-MM-DD_Place`) and a sub folder (`1-Originals`) are optional. */
 export function levelsOf(path: string): { day: boolean; sub: Sub | "" } {
   const parts = path.split("/");
-  return { day: /^\d{4}-\d{2}-(\d{2}|xx)_/.test(parts[2] ?? ""), sub: /^(01-Originals|02-Exports)$/.test(parts[parts.length - 1]) ? (parts[parts.length - 1] as Sub) : "" };
+  return { day: /^\d{4}-\d{2}-(\d{2}|xx)_/.test(parts[2] ?? ""), sub: /^(1-Originals|2-Exports|3-Videos|01-Originals|02-Exports)$/.test(parts[parts.length - 1]) ? (parts[parts.length - 1] as Sub) : "" };
 }
 
 /** The prefix a folder move sends, from the sheet's fields and the folder's levels; the server sanitizes the names. */
