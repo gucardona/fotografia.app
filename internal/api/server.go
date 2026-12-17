@@ -67,6 +67,9 @@ func New(db *sql.DB, cfg config.Config, bus *events.Bus, log *slog.Logger) *Serv
 	if err := library.LinkSidecars(context.Background(), db); err != nil { // the stars and colors of the sidecars indexed before this column
 		log.Error("link the sidecars", "err", err)
 	}
+	if err := library.LinkPairs(context.Background(), db); err != nil {
+		log.Error("link the RAW pairs", "err", err)
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Server{Env: env, auth: auth.New(env, httpx.NewRateLimiter(10, 15*time.Minute)), thumbs: svc, ctx: ctx, cancel: cancel,
 		streams: make(chan struct{}, _maxStreams), visits: httpx.NewRateLimiter(1200, time.Minute), lock: &share.Lock{Now: func() time.Time { return env.Now() }}}
