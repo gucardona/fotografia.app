@@ -86,3 +86,18 @@ func TestLinkPairsClearsALinkWhoseEditLeft(t *testing.T) {
 		})
 	}
 }
+
+func TestLinkPairsEventIsTheFirstTwoSegmentsWhateverTheirLength(t *testing.T) {
+	_, _, d := setup(t)
+	photos(t, d, map[int]string{
+		1: "Clientes/Joao/a.ARW", 2: "Clientes/Maria/a.jpg",
+		3: "Clientes/Joao/x/b.ARW", 4: "Clientes/Joao/y/b.jpg",
+		5: "Clientes/c.ARW", 6: "Clientes/c.jpg",
+	})
+	link(t, d)
+	for id, want := range map[int]string{1: "NULL", 3: "4", 5: "NULL"} {
+		if got := editOf(t, d, id); got != want {
+			t.Errorf("asset %d edit_id = %s, want %s", id, got, want)
+		}
+	}
+}

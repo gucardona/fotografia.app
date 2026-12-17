@@ -46,19 +46,26 @@ type assetItem struct {
 	Edited   bool    `json:"edited"` // a RAW that has an edit
 }
 
+// _liveRaw matches over assets r the live RAW whose edit is a; a trashed or hidden RAW is no longer part of the pair.
+const _liveRaw = `r.edit_id = a.id AND r.deleted_at IS NULL AND r.hidden = 0`
+
 // The marks of a pair, over assets a: favorite if either member is, the stars and color label of the asset, else of its RAW.
 const (
-	_favorite = `(a.favorite = 1 OR EXISTS (SELECT 1 FROM assets r WHERE r.edit_id = a.id AND r.favorite = 1))`
-	_rating   = `COALESCE(a.rating, (SELECT r.rating FROM assets r WHERE r.edit_id = a.id))`
-	_label    = `COALESCE(a.label, (SELECT r.label FROM assets r WHERE r.edit_id = a.id))`
+	_favorite = `(a.favorite = 1 OR EXISTS (SELECT 1 FROM assets r WHERE ` + _liveRaw + ` AND r.favorite = 1))`
+	_rating   = `COALESCE(a.rating, (SELECT r.rating FROM assets r WHERE ` + _liveRaw + `))`
+	_label    = `COALESCE(a.label, (SELECT r.label FROM assets r WHERE ` + _liveRaw + `))`
 )
 
-// _pairHidden leaves out a RAW whose edit is in the subtree sub, so a folder shows one tile per pair.
-const _pairHidden = "a.edit_id IS NULL OR a.edit_id NOT IN (SELECT id FROM assets WHERE folder_id IN sub)"
+// _editLive is true over assets a when a is a RAW whose edit is live and visible: only then does the edit stand for it,
+// so a stale link (the edit trashed or hidden before the links are rebuilt) never hides a photo.
+const _editLive = `EXISTS (SELECT 1 FROM assets e WHERE e.id = a.edit_id AND e.deleted_at IS NULL AND e.hidden = 0)`
+
+// _pairHidden leaves out a RAW whose live edit is in the subtree sub, so a folder shows one tile per pair.
+const _pairHidden = "a.edit_id IS NULL OR a.edit_id NOT IN (SELECT id FROM assets WHERE folder_id IN sub AND deleted_at IS NULL AND hidden = 0)"
 
 // _itemCols are the columns scanItem reads.
 const _itemCols = `a.id, a.key, a.kind, a.taken_at, a.day, a.width, a.height, ` + _favorite + `, ` + _rating + `, ` + _label +
-	`, (SELECT r.id FROM assets r WHERE r.edit_id = a.id), a.edit_id IS NOT NULL`
+	`, (SELECT r.id FROM assets r WHERE ` + _liveRaw + `), ` + _editLive
 
 // scanItem reads one row of _itemCols.
 func scanItem(row interface{ Scan(...any) error }) (assetItem, error) {
@@ -210,8 +217,10 @@ func (s *Server) setFavorite(w http.ResponseWriter, r *http.Request) error {
 	if in.Favorite == nil {
 		return httpx.ErrBadRequest("Informe se a foto é favorita")
 	}
+	// the target must be live itself, or a trashed RAW would still mark its edit
 	res, err := s.DB.ExecContext(r.Context(), `UPDATE assets SET favorite = ? WHERE (id = ? OR edit_id = ? OR id = (SELECT edit_id FROM assets WHERE id = ?))
-		AND kind IN ('photo','video') AND deleted_at IS NULL AND hidden = 0`, *in.Favorite, id, id, id)
+		AND kind IN ('photo','video') AND deleted_at IS NULL AND hidden = 0
+		AND EXISTS (SELECT 1 FROM assets a WHERE a.id = ? AND `+_visible+`)`, *in.Favorite, id, id, id, id)
 	if err != nil {
 		return err
 	}

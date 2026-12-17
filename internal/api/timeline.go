@@ -29,7 +29,7 @@ const _dayKey = `COALESCE(a.day, '')`
 func (s *Server) allAssets(w http.ResponseWriter, r *http.Request) error {
 	q := r.URL.Query()
 	bad := httpx.FieldErrors{}
-	where, args := []string{_visible, "a.edit_id IS NULL"}, []any{} // a paired RAW shows as its edit
+	where, args := []string{_visible, "NOT " + _editLive}, []any{} // a paired RAW shows as its edit
 	for _, f := range []struct{ name, op string }{{"from", ">="}, {"to", "<="}} {
 		if v := q.Get(f.name); v != "" {
 			if _, err := time.Parse(time.DateOnly, v); err != nil {
@@ -116,7 +116,7 @@ type facet struct {
 
 // facets counts the non-empty values of expr over the visible assets, a pair once, by name.
 func (s *Server) facets(r *http.Request, expr string) ([]facet, error) {
-	rows, err := s.DB.QueryContext(r.Context(), `SELECT v, COUNT(*) FROM (SELECT `+expr+` v FROM assets a WHERE `+_visible+` AND a.edit_id IS NULL) WHERE v != '' GROUP BY v ORDER BY v`) //nolint:gosec // expr is one of the package's constants
+	rows, err := s.DB.QueryContext(r.Context(), `SELECT v, COUNT(*) FROM (SELECT `+expr+` v FROM assets a WHERE `+_visible+` AND NOT `+_editLive+`) WHERE v != '' GROUP BY v ORDER BY v`) //nolint:gosec // expr is one of the package's constants
 	if err != nil {
 		return nil, err
 	}
