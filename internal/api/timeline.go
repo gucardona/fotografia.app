@@ -73,7 +73,8 @@ func (s *Server) allAssets(w http.ResponseWriter, r *http.Request) error {
 		}
 		where, args = append(where, "("+_dayKey+", a.id) < (?, ?)"), append(args, c[:i], afterID)
 	}
-	rows, err := s.DB.QueryContext(r.Context(), `SELECT `+_itemCols+` FROM assets a WHERE `+strings.Join(where, " AND ")+
+	// only constant fragments are joined; every value is a ? argument
+	rows, err := s.DB.QueryContext(r.Context(), `SELECT `+_itemCols+` FROM assets a WHERE `+strings.Join(where, " AND ")+ //nolint:gosec // see above
 		` ORDER BY `+_dayKey+` DESC, a.id DESC LIMIT ?`, append(args, _pageSize+1)...)
 	if err != nil {
 		return err
@@ -105,7 +106,7 @@ type facet struct {
 
 // facets counts the non-empty values of expr over the visible assets, by name.
 func (s *Server) facets(r *http.Request, expr string) ([]facet, error) {
-	rows, err := s.DB.QueryContext(r.Context(), `SELECT v, COUNT(*) FROM (SELECT `+expr+` v FROM assets a WHERE `+_visible+`) WHERE v != '' GROUP BY v ORDER BY v`)
+	rows, err := s.DB.QueryContext(r.Context(), `SELECT v, COUNT(*) FROM (SELECT `+expr+` v FROM assets a WHERE `+_visible+`) WHERE v != '' GROUP BY v ORDER BY v`) //nolint:gosec // expr is one of the package's constants
 	if err != nil {
 		return nil, err
 	}
