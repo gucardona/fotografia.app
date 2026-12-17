@@ -189,6 +189,8 @@ html:has(dialog.viewer[open]) { overflow: hidden; } /* the page behind the viewe
 .viewer-close { position: absolute; top: calc(12px + env(safe-area-inset-top)); left: 12px; z-index: 1; }
 .viewer-full { position: absolute; top: calc(12px + env(safe-area-inset-top)); right: 12px; z-index: 1; }
 .viewer-stage:fullscreen { height: 100%; }
+.viewer-stage.tappable > img { cursor: zoom-in; } /* a click on the photo toggles full screen */
+.viewer-stage.tappable:fullscreen > img, dialog.viewer.immersive .viewer-stage.tappable > img { cursor: zoom-out; }
 .viewer-stage:fullscreen > img { max-height: 100vh; }
 dialog.viewer.immersive[open] { display: block; }
 dialog.viewer.immersive .viewer-stage { height: 100vh; height: 100dvh; }
