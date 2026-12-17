@@ -171,3 +171,54 @@ func TestFolderViewGroupsByDayAndKeepsUndatedFilesLastInTheirDay(t *testing.T) {
 		t.Errorf("ids = %s, day of the video = %v; want [2 1 3] and 2026-09-06", idsOf(p), p.Assets[2].Day)
 	}
 }
+
+// Asset 1 gets 4 stars and Vermelho, asset 2 gets 2 stars and Azul, asset 4 has a label and no stars; the trashed 5 has Vermelho too.
+func TestAllAssetsCarryAndFilterByRatingAndLabel(t *testing.T) {
+	c := timeline(t)
+	if _, err := c.App().Server().DB.Exec(`UPDATE assets SET rating = 4, label = 'Vermelho' WHERE id = 1;
+		UPDATE assets SET rating = 2, label = 'Azul' WHERE id = 2; UPDATE assets SET label = 'Vermelho' WHERE id = 4;
+		UPDATE assets SET rating = 5, label = 'Vermelho' WHERE id = 5`); err != nil {
+		t.Fatal(err)
+	}
+	var p struct {
+		Assets []struct {
+			ID     int64
+			Rating *int
+			Label  *string
+		}
+	}
+	c.Do("GET", "/api/assets", nil, 200, &p)
+	if a := p.Assets[3]; a.ID != 1 || *a.Rating != 4 || *a.Label != "Vermelho" || p.Assets[0].Rating != nil {
+		t.Errorf("items = %+v, want asset 1 with 4 and Vermelho and asset 4 without stars", p.Assets)
+	}
+	for q, want := range map[string]string{
+		"rating_min=3": "[1]", "rating_min=2": "[2 1]", "label=Vermelho": "[4 1]", "rating_min=1&label=Vermelho": "[1]", "label=Nada": "[]",
+	} {
+		var pg tlPage
+		c.Do("GET", "/api/assets?"+q, nil, 200, &pg)
+		if got := idsOf(pg); got != want {
+			t.Errorf("?%s = %s, want %s", q, got, want)
+		}
+	}
+	for _, v := range []string{"0", "6", "x"} {
+		c.Do("GET", "/api/assets?rating_min="+v, nil, 400, nil)
+	}
+	var f struct {
+		Labels []struct {
+			Value string
+			Count int
+		}
+	}
+	c.Do("GET", "/api/assets/facets", nil, 200, &f)
+	if fmt.Sprint(f.Labels) != "[{Azul 1} {Vermelho 2}]" {
+		t.Errorf("labels = %+v, want the visible ones only", f.Labels)
+	}
+	var d struct {
+		Rating *int
+		Label  *string
+	}
+	c.Do("GET", "/api/assets/1", nil, 200, &d)
+	if *d.Rating != 4 || *d.Label != "Vermelho" {
+		t.Errorf("detail = %+v", d)
+	}
+}

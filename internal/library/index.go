@@ -111,8 +111,10 @@ func Index(ctx context.Context, store storage.Store, db *sql.DB, onRead func(Rea
 		}
 		sk, wasSkipped := skipped[o.Key]
 		sha := sk.sha
+		var stars *int
+		var color string
 		if !wasSkipped || sk.etag != o.ETag || sk.size != o.Size {
-			sha, err = hash(ctx, store, o.Key)
+			sha, stars, color, err = hash(ctx, store, o.Key)
 			rd.Done++
 			rd.DoneBytes += o.Size
 			if onRead != nil {
@@ -173,6 +175,12 @@ func Index(ctx context.Context, store storage.Store, db *sql.DB, onRead func(Rea
 		if err != nil {
 			return res, fmt.Errorf("record %s: %w", o.Key, err)
 		}
+		if err == nil && isSidecar(o.Key) {
+			_, err = db.ExecContext(ctx, `UPDATE assets SET rating = ?, label = NULLIF(?, '') WHERE key = ?`, stars, color, o.Key)
+		}
+		if err != nil {
+			return res, fmt.Errorf("record %s: %w", o.Key, err)
+		}
 		r := row{id: id, key: o.Key, etag: o.ETag, size: o.Size, sha: sha, live: true}
 		byKey[o.Key], byHash[sha] = r, r
 	}
@@ -191,7 +199,7 @@ func Index(ctx context.Context, store storage.Store, db *sql.DB, onRead func(Rea
 			}
 		}
 	}
-	return res, nil
+	return res, LinkSidecars(ctx, db)
 }
 
 // skip is what the index remembers of a duplicate it did not record as an asset.
@@ -243,18 +251,27 @@ func load(ctx context.Context, db *sql.DB) (byKey, byHash map[string]row, err er
 	return byKey, byHash, rows.Err()
 }
 
-// hash streams the object once through SHA-256 and returns the hex digest.
-func hash(ctx context.Context, store storage.Store, key string) (string, error) {
+// hash streams the object once through SHA-256 and returns the hex digest. For a sidecar it also returns the stars
+// and color the same bytes hold.
+func hash(ctx context.Context, store storage.Store, key string) (sha string, stars *int, color string, err error) {
 	rc, err := store.Get(ctx, key)
 	if err != nil {
-		return "", err
+		return "", nil, "", err
 	}
 	defer rc.Close() //nolint:errcheck // read-only
 	h := sha256.New()
-	if _, err := io.Copy(h, rc); err != nil {
-		return "", err
+	var w io.Writer = h
+	var c capWriter
+	if isSidecar(key) {
+		w = io.MultiWriter(h, &c)
 	}
-	return hex.EncodeToString(h.Sum(nil)), nil
+	if _, err := io.Copy(w, rc); err != nil {
+		return "", nil, "", err
+	}
+	if c.buf.Len() > 0 {
+		stars, color = parseXMP(c.buf.Bytes())
+	}
+	return hex.EncodeToString(h.Sum(nil)), stars, color, nil
 }
 
 // insert records a new object and reports whether it did: a row that a concurrent run just made (same key or
@@ -274,7 +291,10 @@ func insert(ctx context.Context, db *sql.DB, folderID int64, o storage.Object, s
 func kindOf(key string) string {
 	switch strings.ToLower(path.Ext(key)) {
 	case ".xmp":
-		return "preset"
+		if strings.HasPrefix(key, "_presets/") {
+			return "preset"
+		}
+		return "other" // a sidecar of a photo; its stars and color go to the photo (LinkSidecars)
 	case ".arw", ".jpg", ".jpeg", ".heic", ".png":
 		return "photo"
 	case ".mp4", ".mov":

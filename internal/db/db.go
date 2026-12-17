@@ -37,6 +37,9 @@ var _settingsMigration string
 //go:embed migrations/0008_asset_day.sql
 var _assetDayMigration string
 
+//go:embed migrations/0009_ratings.sql
+var _ratingsMigration string
+
 const pragmas = "?_pragma=foreign_keys(1)" +
 	"&_pragma=journal_mode(WAL)" +
 	"&_pragma=busy_timeout(5000)" +
@@ -67,7 +70,7 @@ func Open(path string) (*sql.DB, error) {
 const baseVersion = 1
 
 // _migrations[i] takes the database from version baseVersion+i to baseVersion+i+1. Only append to it.
-var _migrations = []string{_libraryMigration, _albumsMigration, _uploadsMigration, _moveJobsMigration, _sharesMigration, _settingsMigration, _assetDayMigration}
+var _migrations = []string{_libraryMigration, _albumsMigration, _uploadsMigration, _moveJobsMigration, _sharesMigration, _settingsMigration, _assetDayMigration, _ratingsMigration}
 
 // latestVersion is the schema version after every migration has run.
 func latestVersion() int { return baseVersion + len(_migrations) }

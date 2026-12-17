@@ -55,6 +55,8 @@ type Result struct {
 	Width, Height int
 	TakenAt       time.Time // zero when the file has no date
 	EXIF          map[string]string
+	Rating        *int   // the stars in the file's own XMP; nil when it has none
+	Label         string // the color label in the file's own XMP
 }
 
 // _exifTags is the allow-list of tags kept in exif_json. GPS stays (it is stripped only when sharing); the "#"
@@ -109,7 +111,7 @@ func Generate(ctx context.Context, r io.Reader, mime string) (res Result, err er
 	if err != nil {
 		return res, err
 	}
-	res.EXIF, res.TakenAt = meta.exif, meta.takenAt
+	res.EXIF, res.TakenAt, res.Rating, res.Label = meta.exif, meta.takenAt, meta.rating, meta.label
 
 	video := strings.HasPrefix(mime, "video/")
 	if raw { // the raw data is no picture; its preview is
@@ -187,11 +189,13 @@ type meta struct {
 	exif        map[string]string
 	takenAt     time.Time
 	orientation string
+	rating      *int
+	label       string
 }
 
 // readMeta runs exiftool once for the allow-listed tags, the date and the orientation.
 func readMeta(ctx context.Context, src string) (m meta, err error) {
-	args := []string{"-j", "-d", "%Y-%m-%dT%H:%M:%S", "-DateTimeOriginal", "-OffsetTimeOriginal", "-CreateDate", "-Orientation#"}
+	args := []string{"-j", "-d", "%Y-%m-%dT%H:%M:%S", "-DateTimeOriginal", "-OffsetTimeOriginal", "-CreateDate", "-Orientation#", "-XMP-xmp:Rating", "-XMP-xmp:Label"}
 	for _, t := range _exifTags {
 		args = append(args, "-"+t)
 	}
@@ -229,6 +233,10 @@ func readMeta(ctx context.Context, src string) (m meta, err error) {
 		}
 	}
 	m.orientation = tags["Orientation"]
+	if n, err := strconv.Atoi(tags["Rating"]); err == nil && n >= 0 && n <= 5 {
+		m.rating = &n
+	}
+	m.label = tags["Label"]
 	return m, nil
 }
 
@@ -457,7 +465,8 @@ func (s *Service) make(ctx context.Context, id int64) (err error) {
 	}
 	_, err = s.DB.ExecContext(ctx, `UPDATE assets SET width = ?, height = ?, taken_at = ?, exif_json = ?,
 		mime = CASE WHEN mime = '' THEN ? ELSE mime END, thumb_failed = 0,
-		day = COALESCE(substr(?, 1, 10), NULLIF(?, '')) WHERE id = ?`, res.Width, res.Height, taken, exif, mt, taken, library.DayOf(key), id)
+		day = COALESCE(substr(?, 1, 10), NULLIF(?, '')),
+		rating = COALESCE(rating, ?), label = COALESCE(label, NULLIF(?, '')) WHERE id = ?`, res.Width, res.Height, taken, exif, mt, taken, library.DayOf(key), res.Rating, res.Label, id)
 	return err
 }
 

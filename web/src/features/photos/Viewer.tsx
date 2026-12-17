@@ -4,6 +4,7 @@ import { api } from "../../api/client";
 import { useAlbums, useAsset } from "../../api/queries";
 import type { AssetDetail, AssetItem } from "../../api/types";
 import { errorMessage, useAction } from "../../hooks/useAction";
+import { useFullscreen } from "../../lib/useFullscreen";
 import { dayLabel, prettyFolder } from "../../lib/format";
 import { ListGroup, ListRow } from "../../ui/ListGroup";
 import { Sheet } from "../../ui/Sheet";
@@ -27,6 +28,7 @@ export function Viewer({ assets, loaded, id, onSelect, onClose, onMore }: {
   onMore?: () => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const stage = useRef<HTMLDivElement>(null);
   const closed = useRef(false); // Chromium can report the close of a dialog that holds another dialog twice; going Back twice would leave the folder
   const [albumsOpen, setAlbumsOpen] = useState(false);
   const i = assets.findIndex((a) => a.id === id);
@@ -37,6 +39,8 @@ export function Viewer({ assets, loaded, id, onSelect, onClose, onMore }: {
   const qc = useQueryClient();
   const toast = useToast();
   const missing = isError || (loaded && i === -1);
+  const photo = !missing && (item?.kind ?? d?.kind) !== "video";
+  const fs = useFullscreen(stage, photo && !albumsOpen);
 
   useEffect(() => {
     const dlg = ref.current;
@@ -67,9 +71,10 @@ export function Viewer({ assets, loaded, id, onSelect, onClose, onMore }: {
   };
 
   return (
-    <dialog ref={ref} className="viewer" aria-label={item?.name ?? d?.name ?? "Foto"} onClose={() => { if (!closed.current) { closed.current = true; onClose(); } }}>
-      <div className="viewer-stage">
+    <dialog ref={ref} className={fs.immersive ? "viewer immersive" : "viewer"} aria-label={item?.name ?? d?.name ?? "Foto"} onCancel={fs.onCancel} onClose={() => { if (!closed.current) { closed.current = true; onClose(); } }}>
+      <div ref={stage} className="viewer-stage">
         <button type="button" className="icon-btn viewer-close" aria-label="Fechar" onClick={() => ref.current?.close()}>✕</button>
+        {photo && <button type="button" className="icon-btn viewer-full" aria-label={fs.on ? "Sair da tela cheia" : "Tela cheia"} aria-pressed={fs.on} onClick={fs.toggle}>⛶</button>}
         {i >= 0 && <button type="button" className="icon-btn viewer-nav prev" aria-label="Foto anterior" disabled={!prev} onClick={() => prev && onSelect(prev.id)}>‹</button>}
         {missing ? <p className="viewer-error" role="alert">Esta foto não está mais disponível.</p> : <Thumb asset={{ id, name: item?.name ?? d?.name ?? "" }} size="large" />}
         {i >= 0 && <button type="button" className="icon-btn viewer-nav next" aria-label="Próxima foto" disabled={!next} onClick={() => next && onSelect(next.id)}>›</button>}
@@ -82,6 +87,12 @@ export function Viewer({ assets, loaded, id, onSelect, onClose, onMore }: {
     </dialog>
   );
 }
+
+/** Dot colors of Lightroom's color labels, by name in pt-BR and English; any other name shows its text only. */
+const _labelColors: Record<string, string> = {
+  vermelho: "#E5484D", red: "#E5484D", amarelo: "#F5C400", yellow: "#F5C400", verde: "#30A46C", green: "#30A46C",
+  azul: "#3E63DD", blue: "#3E63DD", roxo: "#8E4EC6", purple: "#8E4EC6",
+};
 
 /** Favorite, download, albums, the two-step delete and the camera data of one asset. */
 function Panel({ d, onAlbums, onTrashed }: { d: AssetDetail; onAlbums: () => void; onTrashed: (id: number) => void }) {
@@ -114,6 +125,8 @@ function Panel({ d, onAlbums, onTrashed }: { d: AssetDetail; onAlbums: () => voi
         {d.camera && <ListRow label="Câmera" value={d.camera} />}
         {d.lens && <ListRow label="Lente" value={d.lens} />}
         {!!d.width && !!d.height && <ListRow label="Dimensões" value={`${d.width} × ${d.height}`} />}
+        {!!d.rating && <ListRow label="Avaliação" value={<span role="img" aria-label={`${d.rating} de 5 estrelas`}>{"★".repeat(d.rating)}{"☆".repeat(5 - d.rating)}</span>} />}
+        {d.label && <ListRow label="Cor" value={<><span className="label-dot" style={{ background: _labelColors[d.label.toLowerCase()] }} aria-hidden="true" />{d.label}</>} />}
         {when && <ListRow label="Tirada em" value={when} />}
         <ListRow label="Pasta" value={d.folder_path.split("/").slice(1).map(prettyFolder).join(" · ")} />
         {d.has_location && <ListRow label="Tem localização" />}

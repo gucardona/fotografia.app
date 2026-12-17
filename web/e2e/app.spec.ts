@@ -50,6 +50,26 @@ test("moves between the destinations", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Galeria" })).toBeVisible();
 });
 
+test("puts a photo in full screen and back", async ({ page }) => {
+  await signIn(page);
+  await page.getByRole("link", { name: /Serra Catarinense/ }).click();
+  await page.getByRole("button", { name: "Abrir rio-02.jpg" }).click();
+  const viewer = page.getByRole("dialog", { name: "rio-02.jpg" });
+  await viewer.getByRole("button", { name: "Tela cheia" }).click();
+  await expect(viewer.getByRole("button", { name: "Sair da tela cheia", pressed: true })).toBeVisible();
+  // real full screen where the browser grants it, else the immersive fallback (the panel goes away)
+  const real = await page.evaluate(() => document.fullscreenElement?.classList.contains("viewer-stage") ?? false);
+  if (!real) await expect(viewer).toHaveClass(/immersive/);
+  await viewer.getByRole("button", { name: "Próxima foto" }).click();
+  const next = page.getByRole("dialog", { name: "criciuma-01.jpg" }); // the dialog is named after the photo
+  await expect(next.getByRole("button", { name: "Sair da tela cheia", pressed: true })).toBeVisible(); // navigating keeps it
+  await next.getByRole("button", { name: "Sair da tela cheia" }).click();
+  await expect(next.getByRole("button", { name: "Tela cheia", pressed: false })).toBeVisible();
+  expect(await page.evaluate(() => document.fullscreenElement)).toBeNull();
+  await expect(next).not.toHaveClass(/immersive/);
+  console.log(`full screen e2e (${tag(page)}): ${real ? "real" : "immersive"}`);
+});
+
 test("opens a folder and a photo, favorites it and puts it in a new album", async ({ page }) => {
   await signIn(page);
   await page.getByRole("link", { name: /Serra Catarinense/ }).click();
@@ -129,6 +149,16 @@ test("Fotos shows every photo by day, filters by type and favorites, and opens o
   await expect(page.getByRole("button", { name: "Abrir rio-02.jpg" })).toHaveCount(0); // an upload of another test may be a video, so no empty state here
   await f.getByLabel("Tipo").selectOption("photo");
   await expect(page.getByRole("button", { name: "Abrir rio-02.jpg" })).toBeVisible();
+  await f.getByRole("button", { name: "Limpar filtros" }).click();
+  await expect(page).toHaveURL(/\/fotos$/);
+  await close();
+
+  await expect(page.getByRole("button", { name: "Abrir rio-01.jpg, 3 estrelas" }).getByText("★3")).toBeVisible(); // seeded with 3 stars
+  f = await filter();
+  await f.getByLabel("Estrelas").selectOption("3");
+  await expect(page).toHaveURL(/rating_min=3/);
+  await expect(page.getByRole("button", { name: "Abrir rio-01.jpg" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Abrir rio-02.jpg" })).toHaveCount(0);
   await f.getByRole("button", { name: "Limpar filtros" }).click();
   await expect(page).toHaveURL(/\/fotos$/);
   await close();

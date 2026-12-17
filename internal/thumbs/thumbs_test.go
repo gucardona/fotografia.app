@@ -469,3 +469,19 @@ func TestRunWritesTheDayFromTheCameraOrTheKey(t *testing.T) {
 		t.Errorf("day without an EXIF date = %q, want the folder's 2026-09-06", b.String)
 	}
 }
+
+// The stars and color inside a JPEG are read, and a sidecar's values win over them.
+func TestRunReadsEmbeddedRatingsAndASidecarWins(t *testing.T) {
+	const day = "2026/2026-09_Serra/2026-09-06_Rio/"
+	s, d := service(t, map[string][]byte{day + "a.jpg": fixture(t, "rated.jpg"), day + "b.jpg": append(fixture(t, "rated.jpg"), 0), day + "c.jpg": fixture(t, "photo.jpg")})
+	if _, err := d.Exec(`UPDATE assets SET rating = 2, label = 'Red' WHERE key LIKE '%b.jpg'`); err != nil { // what LinkSidecars wrote
+		t.Fatal(err)
+	}
+	s.Run(context.Background(), nil)
+	for key, want := range map[string]string{"a.jpg": "4/Blue", "b.jpg": "2/Red", "c.jpg": "null/null"} {
+		var got string
+		if err := d.QueryRow(`SELECT COALESCE(rating, 'null') || '/' || COALESCE(label, 'null') FROM assets WHERE key = ?`, day+key).Scan(&got); err != nil || got != want {
+			t.Errorf("%s = %q (%v), want %q", key, got, err, want)
+		}
+	}
+}
