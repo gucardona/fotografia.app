@@ -67,6 +67,11 @@ test("puts a photo in full screen and back", async ({ page }) => {
   await expect(next.getByRole("button", { name: "Tela cheia", pressed: false })).toBeVisible();
   expect(await page.evaluate(() => document.fullscreenElement)).toBeNull();
   await expect(next).not.toHaveClass(/immersive/);
+  // a click on the photo itself does the same as the button
+  await next.getByRole("img", { name: "criciuma-01.jpg" }).click();
+  await expect(next.getByRole("button", { name: "Sair da tela cheia", pressed: true })).toBeVisible();
+  await next.getByRole("img", { name: "criciuma-01.jpg" }).click();
+  await expect(next.getByRole("button", { name: "Tela cheia", pressed: false })).toBeVisible();
   console.log(`full screen e2e (${tag(page)}): ${real ? "real" : "immersive"}`);
 });
 
