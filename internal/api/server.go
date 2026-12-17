@@ -58,6 +58,9 @@ func New(db *sql.DB, cfg config.Config, bus *events.Bus, log *slog.Logger) *Serv
 	if err := jobs.FailInterrupted(context.Background(), db); err != nil { // a move the last run did not finish
 		log.Error("mark interrupted moves", "err", err)
 	}
+	if err := library.Refolder(context.Background(), db); err != nil { // before the days: a key that now parses has a day
+		log.Error("move assets out of Sem pasta", "err", err)
+	}
 	if err := library.BackfillDays(context.Background(), db); err != nil { // the day of the rows made before the day column
 		log.Error("fill the day of the assets", "err", err)
 	}

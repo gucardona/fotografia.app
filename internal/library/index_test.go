@@ -398,6 +398,30 @@ func TestBackfillDaysFillsWhatIsEmptyOnceAndLeavesTheRest(t *testing.T) {
 	}
 }
 
+func TestRefolderMovesTheAssetsOfNestedSubFoldersOutOfSemPasta(t *testing.T) {
+	_, _, d := setup(t)
+	if _, err := d.Exec(`INSERT INTO folders (id, name, path) VALUES (1, 'Sem pasta', '')`); err != nil {
+		t.Fatal(err)
+	}
+	for i, k := range []string{"2026/2026-09_Serra/2026-09-06_Rio/02-Exports/1-JPG/a.jpg", "stray.jpg"} {
+		if _, err := d.Exec(`INSERT INTO assets (folder_id, key, kind, sha256, size, etag) VALUES (1, ?, 'photo', ?, 1, 'e')`, k, fmt.Sprint("h", i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range 2 { // the second run changes nothing
+		if err := library.Refolder(context.Background(), d); err != nil {
+			t.Fatal(err)
+		}
+		got := one(t, d, `SELECT group_concat(f.path, ',') FROM (SELECT folder_id FROM assets ORDER BY id) a JOIN folders f ON f.id = a.folder_id`)
+		if got != "2026/2026-09_Serra/2026-09-06_Rio/02-Exports/1-JPG," {
+			t.Fatalf("folders = %q", got)
+		}
+	}
+	if n := one(t, d, `SELECT COUNT(*) FROM folders WHERE path = '2026/2026-09_Serra/2026-09-06_Rio/02-Exports'`); n != "1" {
+		t.Fatalf("parent folder made %s times", n)
+	}
+}
+
 const _sidecarDir = "2026/2026-09_Serra/2026-09-06_Rastro/01-Originals/"
 
 func xmpRating(stars int, label string) []byte {

@@ -79,6 +79,7 @@ func TestCleanFolder(t *testing.T) {
 		"":                                "",
 		"2026/2026-09_Serra/../2026-09_X": "",
 		"2026/2026-09_Serra/2026-09-06_Rio/Outra": "", // not one of the sub folders
+		"2026/2026-09_Serra/2-Exports/1-JPG":      "", // a nested sub folder is shown, but moves only with its event or day
 		"2026/2026-09_Serra/2026-13-06_Rio":       "",
 		"2025/2026-09_Serra":                      "", // the year must match the event
 		"2026/2026-09_..":                         "",

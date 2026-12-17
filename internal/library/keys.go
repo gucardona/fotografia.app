@@ -16,8 +16,9 @@ type Parsed struct {
 	Preset                       bool // under the _presets/ prefix
 }
 
-// _keyPattern captures year, event month and slug, then optionally day and place, then optionally one sub folder.
-var _keyPattern = regexp.MustCompile(`^(\d{4})/\d{4}-\d{2}_([^/]+)/(?:\d{4}-\d{2}-(\d{2}|xx)_([^/]+)/)?(?:([^/]+)/)?[^/]+$`)
+// _keyPattern captures year, event month and slug, then optionally day and place, then optionally sub folders (any
+// depth, such as 02-Exports/1-JPG).
+var _keyPattern = regexp.MustCompile(`^(\d{4})/\d{4}-\d{2}_([^/]+)/(?:\d{4}-\d{2}-(\d{2}|xx)_([^/]+)/)?(?:([^/]+(?:/[^/]+)*)/)?[^/]+$`)
 
 // ParseKey splits key by the bucket layout and reports false for a key that does not follow it.
 func ParseKey(key string) (Parsed, bool) {
