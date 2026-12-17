@@ -71,7 +71,7 @@ The bucket may also hold `Lightroom/` (catalog backups and presets) and `Scripts
 ## 9. Check that it works
 
 - [ ] Send a photo from the phone through the app, wait for the next run (or run the task), and find it in `01-Originals` of its folder on `D:\Fotos`.
-- [ ] Put a test file in a new folder under `D:\Fotos`, run the task, and see it in the app after "Indexar agora" in Ajustes.
+- [ ] Put a test file in a new folder under `D:\Fotos`, run the task, and see it in the app after the next automatic index (or "Indexar agora" in Ajustes).
 - [ ] Two clicks on "Executar" in a row: the second logs "Another sync is running".
 
 ## 10. Troubleshooting

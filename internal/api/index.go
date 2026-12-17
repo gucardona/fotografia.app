@@ -74,52 +74,53 @@ func (s *Server) startIndex(w http.ResponseWriter, _ *http.Request) error {
 	if err != nil {
 		return err
 	}
-	if err := s.begin(store); err != nil {
+	if _, err := s.begin(store); err != nil {
 		return err
 	}
 	httpx.WriteJSON(w, http.StatusAccepted, s.prog.snapshot(s.Now()))
 	return nil
 }
 
-// begin starts the run unless one is going.
-func (s *Server) begin(store storage.Store) error {
+// begin starts the run unless one is going, and says whether it started one.
+func (s *Server) begin(store storage.Store) (bool, error) {
 	s.prog.mu.Lock()
 	defer s.prog.mu.Unlock()
-	if !s.prog.active() {
-		s.indexing.Add(1) // before looking at the move jobs: a move that starts now sees this run and refuses
-		if active, err := jobs.MoveActive(s.ctx, s.DB); err != nil {
-			s.indexing.Add(-1)
-			return err
-		} else if active {
-			s.indexing.Add(-1)
-			return httpx.ErrConflict("Há uma pasta sendo movida. Espere ela terminar para sincronizar")
-		}
-		now := s.Now()
-		s.prog.p = indexProgress{Phase: _listing, StartedAt: &now, phaseAt: now}
-		s.bg.Add(1)
-		go func() { // outlives the request on purpose: a locked phone or a closed tab must not stop it
-			defer s.bg.Done()
-			defer s.indexing.Add(-1)
-			res, err := library.Index(s.ctx, store, s.DB, func(r library.Reading) {
-				s.prog.update(s.Now(), func(p *indexProgress) {
-					p.Phase, p.ObjectsDone, p.ObjectsTotal, p.BytesDone, p.BytesTotal = _reading, r.Done, r.Total, r.DoneBytes, r.TotalBytes
-				})
-			})
-			if err != nil {
-				slog.ErrorContext(s.ctx, "index failed", "err", err)
-				s.prog.update(s.Now(), func(p *indexProgress) {
-					p.Phase, p.Error = _failed, "A indexação falhou. Veja o registro do servidor."
-				})
-				return
-			}
-			s.prog.update(s.Now(), func(p *indexProgress) { p.Phase, p.Result = _thumbnails, &res })
-			s.thumbs.Run(s.ctx, func(done, total int) {
-				s.prog.update(s.Now(), func(p *indexProgress) { p.ThumbsDone, p.ThumbsTotal = done, total })
-			})
-			s.prog.update(s.Now(), func(p *indexProgress) { p.Phase = _done })
-		}()
+	if s.prog.active() {
+		return false, nil
 	}
-	return nil
+	s.indexing.Add(1) // before looking at the move jobs: a move that starts now sees this run and refuses
+	if active, err := jobs.MoveActive(s.ctx, s.DB); err != nil {
+		s.indexing.Add(-1)
+		return false, err
+	} else if active {
+		s.indexing.Add(-1)
+		return false, httpx.ErrConflict("Há uma pasta sendo movida. Espere ela terminar para sincronizar")
+	}
+	now := s.Now()
+	s.prog.p = indexProgress{Phase: _listing, StartedAt: &now, phaseAt: now}
+	s.bg.Add(1)
+	go func() { // outlives the request on purpose: a locked phone or a closed tab must not stop it
+		defer s.bg.Done()
+		defer s.indexing.Add(-1)
+		res, err := library.Index(s.ctx, store, s.DB, func(r library.Reading) {
+			s.prog.update(s.Now(), func(p *indexProgress) {
+				p.Phase, p.ObjectsDone, p.ObjectsTotal, p.BytesDone, p.BytesTotal = _reading, r.Done, r.Total, r.DoneBytes, r.TotalBytes
+			})
+		})
+		if err != nil {
+			slog.ErrorContext(s.ctx, "index failed", "err", err)
+			s.prog.update(s.Now(), func(p *indexProgress) {
+				p.Phase, p.Error = _failed, "A indexação falhou. Veja o registro do servidor."
+			})
+			return
+		}
+		s.prog.update(s.Now(), func(p *indexProgress) { p.Phase, p.Result = _thumbnails, &res })
+		s.thumbs.Run(s.ctx, func(done, total int) {
+			s.prog.update(s.Now(), func(p *indexProgress) { p.ThumbsDone, p.ThumbsTotal = done, total })
+		})
+		s.prog.update(s.Now(), func(p *indexProgress) { p.Phase = _done })
+	}()
+	return true, nil
 }
 
 // indexStatus answers where the last run stands, or {"phase":"idle"} when the server has not run one yet.

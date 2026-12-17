@@ -130,6 +130,13 @@ export interface SettingsStatus {
   open_uploads: number;
 }
 
+/** GET and PUT /settings/auto-index: how the server indexes on its own. `hour` (0 to 23) only matters for "daily"; `last_run` is a UTC timestamp. */
+export interface AutoIndex {
+  mode: "off" | "hourly" | "every6h" | "daily";
+  hour: number;
+  last_run: string | null;
+}
+
 /** GET /index and the 202 of POST /index: where the index run stands. `phase_seconds` is how long the phase has run, by the server's clock. */
 export interface IndexProgress {
   phase: "idle" | "listing" | "reading" | "thumbnails" | "done" | "failed";

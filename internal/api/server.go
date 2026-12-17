@@ -86,6 +86,8 @@ func (s *Server) Routes(spa fs.FS) http.Handler {
 	mux.Handle("POST /api/index", admin(s.startIndex))
 	mux.Handle("GET /api/index", admin(s.indexStatus))
 	mux.Handle("GET /api/settings/status", admin(s.settingsStatus))
+	mux.Handle("GET /api/settings/auto-index", admin(s.getAutoIndex))
+	mux.Handle("PUT /api/settings/auto-index", admin(s.putAutoIndex))
 	mux.Handle("GET /api/assets/{id}/thumb/{size}", admin(s.thumb))
 	mux.Handle("GET /api/folders", admin(s.folders))
 	mux.Handle("PATCH /api/folders/{id}", admin(s.setCover))

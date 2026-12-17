@@ -14,7 +14,7 @@ import (
 	"fotografia/internal/api/httpx"
 )
 
-// Housekeeping removes expired sessions, ensures a daily backup and purges the trash and aborts stale uploads once a day (when the bucket is
+// Housekeeping removes expired sessions, ensures a daily backup, starts the scheduled index (precision: one check) and purges the trash and aborts stale uploads once a day (when the bucket is
 // configured), until ctx is cancelled. A purge that fails is tried again at the next check.
 func (s *Server) Housekeeping(ctx context.Context, every time.Duration) {
 	var lastPurge, lastAbort time.Time
@@ -43,6 +43,9 @@ func (s *Server) Housekeeping(ctx context.Context, every time.Duration) {
 					lastCopied = name
 				}
 			}
+		}
+		if s.Cfg.B2.Bucket != "" {
+			s.autoIndex(ctx, now)
 		}
 		if s.Cfg.B2.Bucket != "" && now.Sub(lastPurge) >= 24*time.Hour {
 			store, err := s.store()

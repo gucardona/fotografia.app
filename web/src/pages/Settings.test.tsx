@@ -105,4 +105,63 @@ describe("Settings", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Indexar agora" }));
     expect((await screen.findByRole("alert")).textContent).toContain("Há uma pasta sendo movida.");
   });
+
+  describe("automatic index", () => {
+    const sched = { mode: "daily", hour: 3, last_run: null as string | null };
+    const setup = (auto = sched) =>
+      mockFetch((url, init) => {
+        if (url === "/api/settings/status") return { body: status };
+        if (url === "/api/index") return { body: idle };
+        if (url === "/api/settings/auto-index" && init.method === "PUT") return { body: JSON.parse(init.body as string) };
+        if (url === "/api/settings/auto-index") return { body: auto };
+        return { status: 404 };
+      });
+
+    it("shows the saved mode and the hour only for once a day", async () => {
+      setup();
+      renderApp(<Settings />);
+      expect(((await screen.findByLabelText("Indexação automática")) as HTMLSelectElement).value).toBe("daily");
+      expect(((await screen.findByLabelText("às")) as HTMLSelectElement).value).toBe("3");
+      expect(screen.getByRole("option", { name: "03:00" })).toBeTruthy();
+      cleanup();
+      setup({ ...sched, mode: "hourly" });
+      renderApp(<Settings />);
+      expect(((await screen.findByLabelText("Indexação automática")) as HTMLSelectElement).value).toBe("hourly");
+      expect(screen.queryByLabelText("às")).toBeNull();
+    });
+
+    it("saves on change and says so", async () => {
+      const fetch = setup();
+      const { toast } = renderApp(<Settings />);
+      await userEvent.selectOptions(await screen.findByLabelText("Indexação automática"), "every6h");
+      await waitFor(() => expect(toast).toHaveBeenCalledWith("Ajuste salvo"));
+      const puts = () => fetch.mock.calls.filter(([, init]) => init?.method === "PUT").map(([, init]) => JSON.parse(String(init?.body)));
+      expect(puts()).toEqual([{ mode: "every6h", hour: 3 }]);
+      await userEvent.selectOptions(await screen.findByLabelText("Indexação automática"), "daily");
+      await userEvent.selectOptions(await screen.findByLabelText("às"), "22");
+      await waitFor(() => expect(puts().at(-1)).toEqual({ mode: "daily", hour: 22 }));
+    });
+
+    it("shows the server's message when saving fails", async () => {
+      mockFetch((url, init) => {
+        if (url === "/api/settings/status") return { body: status };
+        if (url === "/api/index") return { body: idle };
+        if (init.method === "PUT") return { status: 400, body: { error: { code: "validation", message: "Dados inválidos", fields: { mode: "Escolha uma das opções de indexação" } } } };
+        return { body: sched };
+      });
+      const { toast } = renderApp(<Settings />);
+      await userEvent.selectOptions(await screen.findByLabelText("Indexação automática"), "off");
+      await waitFor(() => expect(toast).toHaveBeenCalledWith("Escolha uma das opções de indexação"));
+    });
+
+    it("says when it last ran, or that it has not", async () => {
+      setup();
+      renderApp(<Settings />);
+      expect(await screen.findByText("Ainda não rodou")).toBeTruthy();
+      cleanup();
+      setup({ ...sched, last_run: new Date(2026, 11, 17, 3, 4).toISOString() });
+      renderApp(<Settings />);
+      expect(await screen.findByText("Última indexação automática: 17 de dezembro, 03:04")).toBeTruthy();
+    });
+  });
 });

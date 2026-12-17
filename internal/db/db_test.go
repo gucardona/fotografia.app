@@ -118,11 +118,11 @@ func TestOpenCreatesTheBaseline(t *testing.T) {
 		}
 		tables = append(tables, n)
 	}
-	if got := strings.Join(tables, ","); got != "album_assets,albums,assets,folders,move_jobs,purged,sessions,shares,skipped,uploads,users" {
-		t.Errorf("tables = %s, want album_assets,albums,assets,folders,move_jobs,purged,sessions,shares,skipped,uploads,users", got)
+	if got := strings.Join(tables, ","); got != "album_assets,albums,assets,folders,move_jobs,purged,sessions,settings,shares,skipped,uploads,users" {
+		t.Errorf("tables = %s, want album_assets,albums,assets,folders,move_jobs,purged,sessions,settings,shares,skipped,uploads,users", got)
 	}
-	if v := count(t, d, `PRAGMA user_version`); v != 6 || v != latestVersion() {
-		t.Errorf("user_version = %d, want 6 (the baseline plus the library, albums, uploads, move_jobs and shares migrations)", v)
+	if v := count(t, d, `PRAGMA user_version`); v != 7 || v != latestVersion() {
+		t.Errorf("user_version = %d, want 7 (the baseline plus the library, albums, uploads, move_jobs, shares and settings migrations)", v)
 	}
 }
 
@@ -145,7 +145,7 @@ func TestOpenIsIdempotent(t *testing.T) {
 }
 
 func TestOpenRefusesUnknownVersions(t *testing.T) {
-	for _, v := range []int{7, 9} { // newer than this binary knows
+	for _, v := range []int{8, 9} { // newer than this binary knows
 		path := filepath.Join(testutil.TempDir(t), "t.db")
 		raw, err := sql.Open("sqlite", path)
 		if err != nil {
@@ -327,5 +327,18 @@ func TestSharesMigrationRollback(t *testing.T) {
 	mustExec(t, d, `DROP TABLE shares; PRAGMA user_version = 5;`)
 	if count(t, d, `PRAGMA user_version`) != 5 || count(t, d, `SELECT COUNT(*) FROM move_jobs`) != 0 {
 		t.Error("the rollback should leave version 5 and the move_jobs table")
+	}
+}
+
+// A setting is one row per key, and the rollback the 0007 header documents leaves the version 6 tables.
+func TestSettingsMigrationRollback(t *testing.T) {
+	d := openTemp(t)
+	mustExec(t, d, `INSERT INTO settings (key, value) VALUES ('auto_index', 'off')`)
+	if _, err := d.Exec(`INSERT INTO settings (key, value) VALUES ('auto_index', 'daily')`); err == nil {
+		t.Error("a duplicate key was accepted")
+	}
+	mustExec(t, d, `DROP TABLE settings; PRAGMA user_version = 6;`)
+	if count(t, d, `PRAGMA user_version`) != 6 || count(t, d, `SELECT COUNT(*) FROM shares`) != 0 {
+		t.Error("the rollback should leave version 6 and the shares table")
 	}
 }

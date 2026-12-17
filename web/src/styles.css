@@ -131,6 +131,7 @@ dialog.sheet[open] { animation: rise 0.18s ease-out; }
 .list-row:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: var(--radius-control); }
 /* the dividers touching the ring would cut through it */
 .list-row:is(:focus-visible, :has(input:focus-visible)), .list-row:is(:focus-visible, :has(input:focus-visible)) + .list-row { border-top-color: transparent; }
+.field-row select { min-height: 44px; border: 0; background: transparent; }
 .field-row:has(input:focus-visible) { box-shadow: inset 0 0 0 2px var(--accent); }
 
 .auth-field .field-row { margin-bottom: 4px; }

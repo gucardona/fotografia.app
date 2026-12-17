@@ -20,6 +20,7 @@ export default function globalSetup() {
   db.prepare("INSERT INTO users (name, email, password_hash) VALUES (?, ?, ?)").run("Admin", "admin", hash);
   db.exec(`INSERT INTO folders (id, parent_id, name, path) VALUES (1, NULL, '2026', '2026'),
     (2, 1, '2026-09_Serra-Catarinense', '2026/2026-09_Serra-Catarinense'), (3, 2, '2026-09-06_Rio-do-Rastro', '${day}')`);
+  db.exec("INSERT INTO settings (key, value) VALUES ('auto_index', 'off')"); // the seeded photos have no object in the bucket: an automatic run would hide them
   const exif = JSON.stringify({ Make: "SONY", Model: "ILCE-7M4", LensModel: "FE 35mm F1.8", ISO: "400", FNumber: "2.8", ExposureTime: "1/250", FocalLength: "35.0 mm" });
   for (const p of photos) {
     db.prepare("INSERT INTO assets (id, folder_id, key, kind, sha256, size, etag, mime, width, height, taken_at, exif_json) VALUES (?, 3, ?, 'photo', ?, 1, 'e', 'image/jpeg', 640, 427, ?, ?)")
