@@ -259,6 +259,18 @@ func TestIndexIgnoresB2FolderMarkers(t *testing.T) {
 	}
 }
 
+func TestIndexIgnoresTheLightroomAndScriptsPrefixes(t *testing.T) {
+	fake, st, d := setup(t)
+	fake.Put("Lightroom/Gustavo Photos/Backups/2026-12-01.zip", []byte("zip"))
+	fake.Put("Lightroom/Presets/warm.xmp", []byte("xmp"))
+	fake.Put("Scripts/backup-b2.bat", []byte("bat"))
+	fake.Put("2026/Lightroom/x.jpg", []byte("x")) // only the bucket root is ignored
+	fake.Put(_day+"a.jpg", []byte("a"))
+	if r := run(t, st, d); r.Added != 2 {
+		t.Fatalf("run = %+v, want only a.jpg and 2026/Lightroom/x.jpg", r)
+	}
+}
+
 // An uploaded asset keeps the hash the browser claimed until the index reads the bytes: a wrong claim is corrected.
 func TestIndexRehashesAnUploadedAsset(t *testing.T) {
 	fake, st, d := setup(t)
