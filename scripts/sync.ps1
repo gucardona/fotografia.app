@@ -36,6 +36,8 @@ function Log([string]$Message) {
 #  --min-age 2m        skip files modified in the last 2 minutes (Lightroom or a copy may still be writing).
 #  --exclude ...       Windows and Lightroom junk, partial files and catalog files (.lrcat and its
 #                      -wal/-shm/.lock): a catalog uploaded while open is corrupt. Keep it outside D:\Fotos.
+#                      /Lightroom/** and /Scripts/** (leading slash: only at the bucket root) are what backup-b2.bat
+#                      puts in the same bucket; the download must not bring them into D:\Fotos.
 #  --backup-dir        download direction only: a newer bucket copy replacing a PC file moves the PC
 #                      version here (outside Local) instead of losing it.
 #  Case: NTFS ignores case, the bucket does not. A PC folder "Foo" and "foo" are one folder to
@@ -44,7 +46,8 @@ function Log([string]$Message) {
 $Excludes = @(
   'Thumbs.db', 'desktop.ini', '.DS_Store', '*.lrdata/**', '*.lrcat-journal',
   '*.lrcat', '*.lrcat-wal', '*.lrcat-shm', '*.lrcat.lock',
-  '$RECYCLE.BIN/**', 'System Volume Information/**', '*.partial', '*.tmp'
+  '$RECYCLE.BIN/**', 'System Volume Information/**', '*.partial', '*.tmp',
+  '/Lightroom/**', '/Scripts/**'
 )
 
 function Invoke-Copy([string]$From, [string]$To, [string]$LogFile, [string]$Backup = '') {
