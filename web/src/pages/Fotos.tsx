@@ -3,6 +3,7 @@ import { useSearchParams } from "react-router";
 import { useAllAssets, useFacets } from "../api/queries";
 import { PageBar } from "../app/PageBar";
 import { Filters, type FilterValues } from "../features/photos/Filters";
+import { EditedTabs, useEditedTab } from "../features/photos/EditedTabs";
 import { PhotoGrid } from "../features/photos/PhotoGrid";
 import { Viewer } from "../features/photos/Viewer";
 import { useMediaQuery } from "../hooks/useMediaQuery";
@@ -19,7 +20,8 @@ export function Fotos() {
   const [sheet, setSheet] = useState(false);
   const facets = useFacets();
   const filters = new URLSearchParams(_keys.flatMap((k) => (params.get(k) ? [[k, params.get(k) as string]] : []))).toString();
-  const q = useAllAssets(filters);
+  const tab = useEditedTab(filters);
+  const q = useAllAssets(filters, tab.edited);
   const value: FilterValues = {
     from: params.get("from") ?? "", to: params.get("to") ?? "", camera: params.get("camera") ?? "", lens: params.get("lens") ?? "",
     rating_min: params.get("rating_min") ?? "", label: params.get("label") ?? "",
@@ -55,10 +57,11 @@ export function Fotos() {
           </Sheet>
         </>
       ) : fields}
+      <EditedTabs counts={q.data?.pages[0]?.counts} tab={tab} />
       {q.isPending && <div className="skeleton" />}
       {q.isError && <p className="error" role="alert">Não foi possível carregar as fotos.</p>}
       {q.data && assets.length === 0 && (
-        <div className="empty"><p>{any ? "Nenhuma foto com esses filtros." : "Nenhuma foto ainda. Envie fotos ou indexe o armazenamento em Ajustes."}</p></div>
+        <div className="empty"><p>{any ? "Nenhuma foto com esses filtros." : tab.tab !== "todas" ? "Nenhuma foto nesta aba." : "Nenhuma foto ainda. Envie fotos ou indexe o armazenamento em Ajustes."}</p></div>
       )}
       <PhotoGrid assets={assets} onOpen={viewer.show} />
       {more && <div className="actions"><button type="button" className="btn ghost" disabled={q.isFetchingNextPage} onClick={more}>Carregar mais fotos</button></div>}

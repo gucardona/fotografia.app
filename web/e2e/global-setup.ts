@@ -15,6 +15,7 @@ const photos = [
   // a RAW and its export, under the day: one tile in the event, the RAW alone in 1-Originals; first of the day, so "Próxima foto" from rio-02 still lands on criciuma-01
   { id: 5, name: "2-Exports/rio-03.jpg", taken: "2026-09-06T08:00:00", folder: 5 }, // before the RAW that points to it
   { id: 4, name: "1-Originals/rio-03.ARW", taken: "2026-09-06T08:00:00", folder: 4, edit: 5 },
+  { id: 6, name: "1-Originals/rio-04.ARW", taken: "2026-09-06T07:00:00", folder: 4 }, // never edited: only under Não editadas
 ];
 
 /** Runs once the server is up (Playwright starts webServer first): adds the one admin (the users row whose identity column is "admin") and the library straight into the fresh database. */

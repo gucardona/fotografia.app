@@ -8,8 +8,8 @@ function Where() {
   const navigate = useNavigate();
   return <><output aria-label="local">{l.pathname + l.search}</output><button type="button" onClick={() => navigate(-1)}>Voltar</button></>;
 }
-import { galleryApi, item } from "../test/gallery";
-import { renderApp } from "../test/fixtures";
+import { galleryApi, item, tree } from "../test/gallery";
+import { mockFetch, renderApp } from "../test/fixtures";
 import { Folder } from "./Folder";
 import { Gallery } from "./Gallery";
 
@@ -225,5 +225,51 @@ describe("Folder", () => {
     const post = fetch.mock.calls.find(([u]) => u === "/api/folders/2/move")!;
     expect(JSON.parse(post[1]!.body as string)).toEqual({ newPath: "2026/2026-09_Serra Azul" });
     await waitFor(() => expect(toast).toHaveBeenCalledWith("Pasta movida"), { timeout: 3000 });
+  });
+});
+
+describe("Folder tabs", () => {
+  /** Answers the folder listing with `counts` on the first page; `seen` holds every listing URL asked for. */
+  function tabsApi(counts: { edited: number; unedited: number }) {
+    const seen: string[] = [];
+    mockFetch((url) => {
+      if (url === "/api/folders") return { body: tree };
+      if (url.startsWith("/api/folders/2/assets")) {
+        seen.push(url);
+        return { body: { assets: [item(1, "rio.jpg", "2026-09-06T11:00:00")], next_cursor: null, counts } };
+      }
+      return { status: 404 };
+    });
+    return seen;
+  }
+  const renderTabs = (route = "/pasta/2") =>
+    renderApp(<><Where /><Routes><Route path="/pasta/:id" element={<Folder />} /></Routes></>, undefined, route);
+
+  it("opens on Editadas with the counts, and Não editadas goes to the URL and the request", async () => {
+    const seen = tabsApi({ edited: 2, unedited: 3 });
+    renderTabs();
+    const tabs = await screen.findByRole("group", { name: "Mostrar" });
+    expect(within(tabs).getAllByRole("button").map((b) => b.textContent)).toEqual(["Editadas 2", "Não editadas 3", "Todas 5"]);
+    expect(within(tabs).getByRole("button", { name: "Editadas 2" }).getAttribute("aria-pressed")).toBe("true");
+    expect(seen).toContain("/api/folders/2/assets?edited=1&cursor=");
+    within(tabs).getByRole("button", { name: "Não editadas 3" }).click();
+    await waitFor(() => expect(screen.getByLabelText("local").textContent).toBe("/pasta/2?aba=nao-editadas"));
+    await waitFor(() => expect(seen).toContain("/api/folders/2/assets?edited=0&cursor="));
+    expect(screen.getByRole("group", { name: "Mostrar" })).toBeTruthy();
+  });
+
+  it("lists Todas, with no tabs, when nothing is edited", async () => {
+    const seen = tabsApi({ edited: 0, unedited: 3 });
+    renderTabs();
+    await waitFor(() => expect(seen).toContain("/api/folders/2/assets?cursor="));
+    expect(screen.getByLabelText("local").textContent).toBe("/pasta/2");
+    expect(screen.queryByRole("group", { name: "Mostrar" })).toBeNull();
+  });
+
+  it("shows no tabs when there is nothing unedited", async () => {
+    tabsApi({ edited: 4, unedited: 0 });
+    renderTabs();
+    await screen.findByRole("button", { name: "Abrir rio.jpg" });
+    expect(screen.queryByRole("group", { name: "Mostrar" })).toBeNull();
   });
 });

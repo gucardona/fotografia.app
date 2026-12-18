@@ -254,3 +254,29 @@ func TestAllAssetsShowAPairOnceWithTheRAWsMarks(t *testing.T) {
 		t.Errorf("labels = %+v, want only the edit's own label", f.Labels)
 	}
 }
+
+func TestAllAssetsTabs(t *testing.T) {
+	c := timeline(t)
+	seedPair(t, c.App())
+	if _, err := c.App().Server().DB.Exec(`INSERT INTO assets (id, folder_id, key, kind, sha256, size, etag, day) VALUES
+		(12, 6, '2026/2026-09_Serra/1-Originals/q.ARW', 'photo', 'h12', 1, 'e', '2026-09-06')`); err != nil {
+		t.Fatal(err)
+	}
+	for q, want := range map[string]string{"edited=0": "[12]", "edited=1": "[4 11 3 2 1]", "edited=1&favorite=1": "[2]"} {
+		var pg tlPage
+		c.Do("GET", "/api/assets?"+q, nil, 200, &pg)
+		if got := idsOf(pg); got != want {
+			t.Errorf("?%s = %s, want %s", q, got, want)
+		}
+	}
+	var p struct {
+		Counts struct{ Edited, Unedited int }
+	}
+	c.Do("GET", "/api/assets?favorite=1", nil, 200, &p)
+	if fmt.Sprint(p.Counts) != "{1 0}" {
+		t.Errorf("counts with favorite=1 = %v, want {1 0}", p.Counts)
+	}
+	if got := c.Status("GET", "/api/assets?edited=x", nil); got != 400 {
+		t.Errorf("edited=x: status %d, want 400", got)
+	}
+}

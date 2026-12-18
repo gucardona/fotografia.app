@@ -11,22 +11,28 @@ const anyMoving = (list: FolderNode[] | undefined): boolean => !!list?.some((f) 
 export const useFolders = () =>
   useQuery({ queryKey: ["folders"], queryFn: () => api.get<FolderNode[]>("/folders"), refetchInterval: (q) => (anyMoving(q.state.data) ? 2000 : false) });
 
-/** The assets of a folder (and the folders under it), a page at a time; the cursor is the server's. */
-export const useFolderAssets = (id: number) =>
+/** Keeps the previous tab's pages on screen while another tab of the same listing loads, so the tabs do not blink. */
+const sameListing = <T,>(prev: T | undefined, q: { queryKey: readonly unknown[] } | undefined, key: unknown) =>
+  q?.queryKey[1] === key ? prev : undefined;
+
+/** The assets of a folder (and the folders under it), a page at a time; the cursor is the server's. `edited` is the tab ("1", "0" or ""). */
+export const useFolderAssets = (id: number, edited = "") =>
   useInfiniteQuery({
-    queryKey: ["folder-assets", id],
+    queryKey: ["folder-assets", id, edited],
     initialPageParam: "",
-    queryFn: ({ pageParam }) => api.get<AssetPage>(`/folders/${id}/assets?cursor=${encodeURIComponent(pageParam)}`),
+    queryFn: ({ pageParam }) => api.get<AssetPage>(`/folders/${id}/assets?${edited ? `edited=${edited}&` : ""}cursor=${encodeURIComponent(pageParam)}`),
     getNextPageParam: (p) => p.next_cursor ?? undefined,
+    placeholderData: (prev, q) => sameListing(prev, q, id),
   });
 
-/** Every photo in one timeline, newest day first, a page at a time; `filters` is the query string of the filters (no cursor). */
-export const useAllAssets = (filters: string) =>
+/** Every photo in one timeline, newest day first, a page at a time; `filters` is the query string of the filters (no cursor), `edited` the tab. */
+export const useAllAssets = (filters: string, edited = "") =>
   useInfiniteQuery({
-    queryKey: ["all-assets", filters],
+    queryKey: ["all-assets", filters, edited],
     initialPageParam: "",
-    queryFn: ({ pageParam }) => api.get<AssetPage>(`/assets?${filters}${filters ? "&" : ""}cursor=${encodeURIComponent(pageParam)}`),
+    queryFn: ({ pageParam }) => api.get<AssetPage>(`/assets?${filters}${filters ? "&" : ""}${edited ? `edited=${edited}&` : ""}cursor=${encodeURIComponent(pageParam)}`),
     getNextPageParam: (p) => p.next_cursor ?? undefined,
+    placeholderData: (prev, q) => sameListing(prev, q, filters),
   });
 
 /** The cameras and lenses the filters of Fotos offer. */

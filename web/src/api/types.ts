@@ -50,9 +50,16 @@ export interface Facets {
 }
 
 /** One page of a list of assets; `next_cursor` is null on the last one. */
+export interface TabCounts {
+  edited: number;
+  unedited: number;
+}
+
 export interface AssetPage {
   assets: AssetItem[];
   next_cursor: string | null;
+  /** First page only: how many items the Editadas and Não editadas tabs hold. */
+  counts?: TabCounts;
 }
 
 /** A trashed photo or video of GET /api/trash, with the days left before it is removed for good. */

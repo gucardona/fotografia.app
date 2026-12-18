@@ -75,6 +75,19 @@ func (s *Server) allAssets(w http.ResponseWriter, r *http.Request) error {
 	if err := bad.Err(); err != nil {
 		return err
 	}
+	tab, err := tabFilter(r)
+	if err != nil {
+		return err
+	}
+	var counts *tabCounts
+	if q.Get("cursor") == "" {
+		counts = &tabCounts{}
+		if err := s.DB.QueryRowContext(r.Context(), _tabCounts+` FROM assets a WHERE `+strings.Join(where, " AND "), args...). //nolint:gosec // constant fragments, as below
+																	Scan(&counts.Edited, &counts.Unedited); err != nil {
+			return err
+		}
+	}
+	where = append(where, tab)
 	if c := q.Get("cursor"); c != "" {
 		i := strings.LastIndex(c, "|")
 		afterID, err := strconv.ParseInt(c[i+1:], 10, 64)
@@ -93,7 +106,7 @@ func (s *Server) allAssets(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	pg := assetPage{Assets: items}
+	pg := assetPage{Assets: items, Counts: counts}
 	if len(items) > _pageSize {
 		pg.Assets = items[:_pageSize]
 		last := pg.Assets[_pageSize-1]
