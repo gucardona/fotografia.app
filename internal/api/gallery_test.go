@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -390,5 +391,45 @@ func TestFavoriteOnATrashedAssetChangesNothing(t *testing.T) {
 	c.Do("PATCH", "/api/assets/10", map[string]any{"favorite": true}, 404, nil)
 	if n := apitest.CountRows(t, app, `SELECT COUNT(*) FROM assets WHERE favorite = 1`); n != 0 {
 		t.Errorf("%d favorites after a PATCH on a trashed RAW, want 0", n)
+	}
+}
+
+func TestTabsSplitAListingIntoEditedAndUneditedWithCounts(t *testing.T) {
+	app, c := libApp(t, nil)
+	seedPair(t, app)
+	if _, err := app.Server().DB.Exec(`INSERT INTO assets (id, folder_id, key, kind, sha256, size, etag, day) VALUES
+		(12, 6, '2026/2026-09_Serra/1-Originals/q.ARW', 'photo', 'h12', 1, 'e', '2026-09-06')`); err != nil {
+		t.Fatal(err)
+	}
+	type page struct {
+		Assets []pairItem
+		Counts *struct{ Edited, Unedited int }
+	}
+	list := func(path string) (ids []int64, counts string) {
+		var p page
+		c.Do("GET", path, nil, 200, &p)
+		for _, a := range p.Assets {
+			ids = append(ids, a.ID)
+		}
+		if p.Counts != nil {
+			counts = fmt.Sprint(*p.Counts)
+		}
+		return ids, counts
+	}
+	all, counts := list("/api/folders/2/assets")
+	if counts != fmt.Sprintf("{%d 1}", len(all)-1) {
+		t.Errorf("event counts = %s with %d listed, want all but q.ARW edited", counts, len(all))
+	}
+	if ids, _ := list("/api/folders/2/assets?edited=0"); fmt.Sprint(ids) != "[12]" {
+		t.Errorf("event Não editadas = %v, want [12]", ids)
+	}
+	if ids, _ := list("/api/folders/2/assets?edited=1"); len(ids) != len(all)-1 || slices.Contains(ids, 12) {
+		t.Errorf("event Editadas = %v, want all but 12", ids)
+	}
+	if ids, counts := list("/api/folders/6/assets?edited=1"); fmt.Sprint(ids) != "[10]" || counts != "{1 1}" {
+		t.Errorf("1-Originals Editadas = %v %s, want the edited RAW 10 and {1 1}", ids, counts)
+	}
+	if got := c.Status("GET", "/api/folders/2/assets?edited=2", nil); got != 400 {
+		t.Errorf("edited=2: status %d, want 400", got)
 	}
 }

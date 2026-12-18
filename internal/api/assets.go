@@ -60,6 +60,25 @@ const (
 // so a stale link (the edit trashed or hidden before the links are rebuilt) never hides a photo.
 const _editLive = `EXISTS (SELECT 1 FROM assets e WHERE e.id = a.edit_id AND e.deleted_at IS NULL AND e.hidden = 0)`
 
+// _unedited is true over assets a when a is a RAW with no live edit: the "Não editadas" tab.
+const _unedited = "(lower(a.key) LIKE '%.arw' AND NOT " + _editLive + ")"
+
+// tabFilter reads ?edited= (1 Editadas, 0 Não editadas, absent Todas) into a WHERE condition.
+func tabFilter(r *http.Request) (string, error) {
+	switch r.URL.Query().Get("edited") {
+	case "":
+		return "1", nil
+	case "1":
+		return "NOT " + _unedited, nil
+	case "0":
+		return _unedited, nil
+	}
+	return "", httpx.ErrBadRequest("Use edited=1 ou edited=0")
+}
+
+// _tabCounts counts the rows of a listing for its tabs.
+const _tabCounts = `SELECT COUNT(*) - COALESCE(SUM(` + _unedited + `), 0), COALESCE(SUM(` + _unedited + `), 0)`
+
 // _pairHidden leaves out a RAW whose live edit is in the subtree sub, so a folder shows one tile per pair.
 const _pairHidden = "a.edit_id IS NULL OR a.edit_id NOT IN (SELECT id FROM assets WHERE folder_id IN sub AND deleted_at IS NULL AND hidden = 0)"
 
@@ -94,6 +113,12 @@ func itemsOf(rows *sql.Rows) ([]assetItem, error) {
 type assetPage struct {
 	Assets     []assetItem `json:"assets"`
 	NextCursor *string     `json:"next_cursor"`
+	Counts     *tabCounts  `json:"counts,omitempty"` // first page only
+}
+
+type tabCounts struct {
+	Edited   int `json:"edited"`
+	Unedited int `json:"unedited"`
 }
 
 // folderAssets lists the assets of a folder and of the folders under it, by day, the camera's time within it and then
@@ -108,6 +133,10 @@ func (s *Server) folderAssets(w http.ResponseWriter, r *http.Request) error {
 	if err := s.DB.QueryRowContext(r.Context(), `SELECT 1 FROM folders WHERE id = ?`, id).Scan(&one); err != nil {
 		return err
 	}
+	tab, err := tabFilter(r)
+	if err != nil {
+		return err
+	}
 	afterKey, afterID := "", int64(0)
 	if c := r.URL.Query().Get("cursor"); c != "" {
 		i := strings.LastIndex(c, "|")
@@ -119,7 +148,7 @@ func (s *Server) folderAssets(w http.ResponseWriter, r *http.Request) error {
 		}
 		afterKey = c[:i]
 	}
-	rows, err := s.DB.QueryContext(r.Context(), _subtree+` SELECT `+_itemCols+` FROM assets a WHERE a.folder_id IN sub AND `+_visible+` AND (`+_pairHidden+`)`+
+	rows, err := s.DB.QueryContext(r.Context(), _subtree+` SELECT `+_itemCols+` FROM assets a WHERE a.folder_id IN sub AND `+_visible+` AND (`+_pairHidden+`) AND `+tab+
 		` AND (`+_orderKey+`, a.id) > (?, ?) ORDER BY `+_orderKey+`, a.id LIMIT ?`, id, afterKey, afterID, _pageSize+1)
 	if err != nil {
 		return err
@@ -129,6 +158,13 @@ func (s *Server) folderAssets(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	pg := assetPage{Assets: items}
+	if r.URL.Query().Get("cursor") == "" {
+		pg.Counts = &tabCounts{}
+		if err := s.DB.QueryRowContext(r.Context(), _subtree+` `+_tabCounts+` FROM assets a WHERE a.folder_id IN sub AND `+_visible+` AND (`+_pairHidden+`)`, id).
+			Scan(&pg.Counts.Edited, &pg.Counts.Unedited); err != nil {
+			return err
+		}
+	}
 	if len(items) > _pageSize {
 		pg.Assets = items[:_pageSize]
 		last := pg.Assets[_pageSize-1]
