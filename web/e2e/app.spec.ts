@@ -84,6 +84,19 @@ test("an edited photo shows once with RAW, switches to its RAW, and the RAW is m
   await expect(raw.getByText("Editada")).toBeVisible();
 });
 
+test("an event opens on Editadas, and Não editadas lists the RAW nobody edited", async ({ page }) => {
+  await signIn(page);
+  await page.getByRole("link", { name: /Serra Catarinense/ }).click();
+  const tabs = page.getByRole("group", { name: "Mostrar" });
+  await expect(tabs.getByRole("button", { name: /^Editadas/, pressed: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Abrir rio-02.jpg" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Abrir rio-04/ })).toHaveCount(0);
+  await tabs.getByRole("button", { name: /^Não editadas/ }).click();
+  await expect(page).toHaveURL(/aba=nao-editadas/);
+  await expect(page.getByRole("button", { name: "Abrir rio-04.ARW" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Abrir rio-02.jpg" })).toHaveCount(0);
+});
+
 test("compares the edit with its RAW by dragging the line, and a click on the photo stays out of full screen", async ({ page }) => {
   await signIn(page);
   await page.getByRole("link", { name: /Serra Catarinense/ }).click();

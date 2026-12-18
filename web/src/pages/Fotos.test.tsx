@@ -19,7 +19,7 @@ function api(assets = photos) {
   mockFetch((url) => {
     seen.push(url);
     if (url === "/api/assets/facets") return { body: facets };
-    if (url.startsWith("/api/assets?")) return { body: { assets, next_cursor: null } };
+    if (url.startsWith("/api/assets?")) return { body: { assets, next_cursor: null, counts: { edited: assets.length, unedited: 0 } } };
     return { status: 404 };
   });
   return seen;
@@ -60,7 +60,7 @@ describe("Fotos", () => {
     fireEvent.change(screen.getByLabelText("Tipo"), { target: { value: "photo" } });
     screen.getByRole("switch", { name: "Só favoritas" }).click();
     await waitFor(() => expect(screen.getByLabelText("local").textContent).toBe("/fotos?from=2026-09-01&kind=photo&favorite=1"));
-    await waitFor(() => expect(seen).toContain("/api/assets?from=2026-09-01&kind=photo&favorite=1&cursor="));
+    await waitFor(() => expect(seen).toContain("/api/assets?from=2026-09-01&kind=photo&favorite=1&edited=1&cursor="));
   });
 
   it("offers Estrelas and Cor, and writes them to the URL and the request", async () => {
@@ -74,7 +74,7 @@ describe("Fotos", () => {
     fireEvent.change(stars, { target: { value: "3" } });
     fireEvent.change(color, { target: { value: "Vermelho" } });
     await waitFor(() => expect(screen.getByLabelText("local").textContent).toBe("/fotos?rating_min=3&label=Vermelho"));
-    await waitFor(() => expect(seen).toContain("/api/assets?rating_min=3&label=Vermelho&cursor="));
+    await waitFor(() => expect(seen).toContain("/api/assets?rating_min=3&label=Vermelho&edited=1&cursor="));
   });
 
   it("reads the filters from the URL, so a reload or a shared link keeps them", async () => {
@@ -83,7 +83,7 @@ describe("Fotos", () => {
     await screen.findByRole("button", { name: "Abrir rio.jpg" });
     expect((screen.getByLabelText("Até") as HTMLInputElement).value).toBe("2026-10-01");
     await waitFor(() => expect((screen.getByLabelText("Câmera") as HTMLSelectElement).value).toBe("Canon EOS R6"));
-    expect(seen).toContain("/api/assets?to=2026-10-01&camera=Canon+EOS+R6&cursor=");
+    expect(seen).toContain("/api/assets?to=2026-10-01&camera=Canon+EOS+R6&edited=1&cursor=");
   });
 
   it("says there are no photos yet, and offers no Limpar filtros while nothing is set", async () => {
